@@ -76,6 +76,11 @@ export interface RoomNotesChangedEvent {
   note: { content: string; revision: number; updatedAt: string };
 }
 
+export interface ParticipantKickedEvent {
+  roomCode: string;
+  participantId: string;
+}
+
 // Puente desacoplado entre RoomsService/CallsModule (REST) y ChatGateway
 // (sockets): evita que RoomsModule importe ChatModule (ChatModule ya importa
 // RoomsModule) y, para breakout-rooms, evita un import circular entre
@@ -162,5 +167,13 @@ export class RoomEventsService {
 
   emitRoomNotesChanged(event: RoomNotesChangedEvent): void {
     this.emitter.emit('roomNotesChanged', event);
+  }
+
+  onParticipantKicked(listener: (event: ParticipantKickedEvent) => void): void {
+    this.emitter.on('participantKicked', listener);
+  }
+
+  emitParticipantKicked(event: ParticipantKickedEvent): void {
+    this.emitter.emit('participantKicked', event);
   }
 }
