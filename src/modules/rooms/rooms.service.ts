@@ -222,6 +222,16 @@ export class RoomsService {
       .where(eq(roomMembers.roomId, room.id));
   }
 
+  async isRoomOwner(code: string, userId: string): Promise<boolean> {
+    const room = await this.getByCodeOrThrow(code);
+    const [member] = await this.db
+      .select({ isOwner: roomMembers.isOwner })
+      .from(roomMembers)
+      .where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, userId)))
+      .limit(1);
+    return member?.isOwner ?? false;
+  }
+
   async getMemberRole(code: string, userId: string): Promise<RoomRole | undefined> {
     const room = await this.getByCodeOrThrow(code);
     const [member] = await this.db
@@ -410,7 +420,16 @@ export class RoomsService {
 
   async saveRoomNotes(code: string, content: string, revision: number) {
     const room = await this.getByCodeOrThrow(code);
-    return this.saveRoomNotesById(room.id, content, revision);
+    const note = await this.saveRoomNotesById(room.id, content, revision);
+    this.roomEvents.emitRoomNotesChanged({
+      roomCode: room.code,
+      note: {
+        content: note.content,
+        revision: note.revision,
+        updatedAt: new Date(note.updatedAt).toISOString(),
+      },
+    });
+    return note;
   }
 
   async saveRoomNotesById(roomId: string, content: string, revision: number) {
