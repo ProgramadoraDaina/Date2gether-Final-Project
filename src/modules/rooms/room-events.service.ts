@@ -71,6 +71,11 @@ export interface RoomLinksChangedEvent {
   roomCode: string;
 }
 
+export interface RoomNotesChangedEvent {
+  roomCode: string;
+  note: { content: string; revision: number; updatedAt: string };
+}
+
 export interface ParticipantKickedEvent {
   roomCode: string;
   participantId: string;
@@ -154,6 +159,14 @@ export class RoomEventsService {
 
   emitRoomLinksChanged(event: RoomLinksChangedEvent): void {
     this.emitter.emit('roomLinksChanged', event);
+  }
+
+  onRoomNotesChanged(listener: (event: RoomNotesChangedEvent) => void): void {
+    this.emitter.on('roomNotesChanged', listener);
+  }
+
+  emitRoomNotesChanged(event: RoomNotesChangedEvent): void {
+    this.emitter.emit('roomNotesChanged', event);
   }
 
   onParticipantKicked(listener: (event: ParticipantKickedEvent) => void): void {
