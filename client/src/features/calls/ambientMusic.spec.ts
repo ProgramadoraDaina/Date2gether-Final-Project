@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
   currentTrack,
   effectiveVolume,
@@ -68,6 +68,15 @@ describe('currentTrack', () => {
 });
 
 describe('reconcilePlayerState', () => {
+  // reconcilePlayerState reads Date.now() itself; freeze the clock so the
+  // elapsed time since state.updatedAt is exactly 0 instead of a few ms.
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('con la lista vacía, no toca el player', () => {
     const player = fakePlayer();
     reconcilePlayerState(player as never, null, state({ tracks: [], currentIndex: 0 }));
