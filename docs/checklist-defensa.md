@@ -6,7 +6,7 @@ Esta lista se completa antes de la presentación, de preferencia el día anterio
 
 La EC2 se apaga sola **dos horas después de cada arranque** (temporizador `date2gether-autostop.timer`, ver [deploy/ec2/README.md](../deploy/ec2/README.md)). Por eso hay que encenderla poco antes y recordar que se detendrá durante la defensa si pasan más de dos horas.
 
-- [ ] Iniciar la instancia desde **AWS Console > EC2 > Instances > Start instance** (región `us-east-2`; el stack se llama `date2gether-demo`). La IP reservada se mantiene y los contenedores arrancan solos.
+- [ ] Iniciar la instancia desde **AWS Console > EC2 > Instances > Start instance** (región `sa-east-1`; el stack se llama `date2gether-demo`). La IP reservada se mantiene y los contenedores arrancan solos.
 - [ ] Esperar unos minutos a que Docker levante los servicios. Verificar desde **EC2 > Connect > Session Manager**:
 
 ```bash
