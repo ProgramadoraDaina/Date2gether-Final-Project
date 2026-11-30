@@ -9,6 +9,35 @@
   cursor: pointer;
 }
 
+.kickIcon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  margin-left: auto;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-error);
+  color: #fff;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.kickIcon:hover,
+.kickIcon:focus-visible {
+  filter: brightness(1.15);
+  transform: scale(1.08);
+}
+
+.kickIcon:focus-visible {
+  outline: 2px solid var(--color-error);
+  outline-offset: 2px;
+}
+
 .kick:hover,
 .kick:focus-visible {
   border-color: var(--color-error);
