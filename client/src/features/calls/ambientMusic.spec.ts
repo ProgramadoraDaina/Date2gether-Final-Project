@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
   currentTrack,
   effectiveVolume,
@@ -68,6 +68,15 @@ describe('currentTrack', () => {
 });
 
 describe('reconcilePlayerState', () => {
+  // Playing positions add the elapsed time, so the clock must not move during a test.
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('con la lista vacía, no toca el player', () => {
     const player = fakePlayer();
     reconcilePlayerState(player as never, null, state({ tracks: [], currentIndex: 0 }));

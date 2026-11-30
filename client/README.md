@@ -26,7 +26,7 @@ Al confirmar el ingreso desde el lobby, el backend entrega `{ url, token, roomNa
 
 El cupo predeterminado es de seis conexiones de medios. El backend prepara la sala y LiveKit aplica ese máximo; las claves privadas del servidor no llegan al navegador. Ya no se usa Chime SDK ni se necesita habilitar funciones avanzadas de AWS.
 
-El desarrollo local utiliza `ws://localhost:7880` con el servicio LiveKit del Compose raíz. La [guía EC2](../deploy/ec2/README.md) prepara la aplicación completa por HTTPS en `us-east-2`. En ese despliegue `NEXT_PUBLIC_API_URL=/api` se fija durante el build; REST y Socket.io comparten el dominio de la aplicación. Para cambiarlo hay que reconstruir el frontend.
+El desarrollo local utiliza `ws://localhost:7880` con el servicio LiveKit del Compose raíz. La [guía EC2](../deploy/ec2/README.md) prepara la aplicación completa por HTTPS en `sa-east-1`. En ese despliegue `NEXT_PUBLIC_API_URL=/api` se fija durante el build; REST y Socket.io comparten el dominio de la aplicación. Para cambiarlo hay que reconstruir el frontend.
 
 La configuración privada está solo en el backend. `client/.env` contiene la URL pública de la API. No poner claves de LiveKit ni credenciales AWS allí. Las pruebas simulan los SDK; la aceptación final requiere dispositivos y redes reales.
 

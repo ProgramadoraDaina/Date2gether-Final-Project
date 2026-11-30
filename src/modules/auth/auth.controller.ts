@@ -1,4 +1,6 @@
 import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { AUTH_THROTTLE } from './auth-throttle';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { LoginDto } from './dto/login.dto';
@@ -16,6 +18,7 @@ import {
   ApiNotFoundResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ACCESS_TOKEN_AUTH } from '../../swagger';
@@ -25,17 +28,21 @@ import { ACCESS_TOKEN_AUTH } from '../../swagger';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Throttle(AUTH_THROTTLE)
   @ApiOperation({ summary: 'Register a new account and get tokens' })
   @ApiBadRequestResponse({ description: 'Validation failed' })
   @ApiConflictResponse({ description: 'An account with that email already exists' })
+  @ApiTooManyRequestsResponse({ description: 'Too many attempts, rate limit exceeded' })
   @Post('register')
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
+  @Throttle(AUTH_THROTTLE)
   @ApiOperation({ summary: 'Log in with email and password and get tokens' })
   @ApiBadRequestResponse({ description: 'Validation failed' })
   @ApiUnauthorizedResponse({ description: 'Wrong email or password' })
+  @ApiTooManyRequestsResponse({ description: 'Too many attempts, rate limit exceeded' })
   @Post('login')
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
