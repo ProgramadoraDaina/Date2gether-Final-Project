@@ -72,6 +72,8 @@ Se eligió **Amazon Chime SDK**.
 
 ## 3. Jest como test runner unitario del backend
 
+> **Nota de estado actual:** el script `test` del backend ejecuta hoy `vitest run` (`package.json` y `vitest.config.mts`, con `unplugin-swc` para los decoradores). El cliente sigue usando Jest. Esta sección registra la decisión original y su razonamiento; los ejemplos de Chime que menciona son históricos (ver sección 12).
+
 **Fecha:** 2026-10-24
 **Rama:** `feature/voice-video-call`
 
@@ -142,7 +144,7 @@ Se eligió la tercera opción: `src/modules/auth/jwt-auth.module.ts` (`JwtAuthMo
 
 ## 5. MediaRegion de Chime en `sa-east-1` (São Paulo), control plane en `us-east-1`
 
-**Decisión histórica, sustituida por la sección 11:** la región de medios ahora es configurable y para el despliegue actual se usa `sa-east-1` (antes `us-east-2`; ver sección 32).
+**Decisión histórica, sustituida por la sección 11:** la región de medios ahora es configurable y para el despliegue actual se usa `sa-east-1` (antes `us-east-2`; ver sección 33).
 
 **Fecha:** 2026-10-25
 **Rama:** `feature/voice-video-call`
@@ -801,7 +803,7 @@ LiveKit de código abierto (`livekit/livekit-server`, versión fijada en `deploy
 
 ### Contexto
 
-El proyecto necesita una base PostgreSQL alojada en la nube, no en la computadora de un integrante. La cuenta de AWS del proyecto usa el plan FREE del nuevo AWS experience, y créditos limitados. Se creyó que el plan restringía la cuenta a una única región; la verificación del 2026-11-29 mostró que no es así (sección 32). Los servicios disponibles dependen de ese plan, y los administrados se cobran por separado de la EC2.
+El proyecto necesita una base PostgreSQL alojada en la nube, no en la computadora de un integrante. La cuenta de AWS del proyecto usa el plan FREE del nuevo AWS experience, y créditos limitados. Se creyó que el plan restringía la cuenta a una única región; la verificación del 2026-11-29 mostró que no es así (sección 33). Los servicios disponibles dependen de ese plan, y los administrados se cobran por separado de la EC2.
 
 ### Alternativas consideradas
 
@@ -824,7 +826,7 @@ Esto cumple el requisito de que la base esté alojada en un servicio en la nube 
 ### Consecuencias y tradeoffs
 
 - **Sin copias automáticas ni recuperación a un punto en el tiempo.** La única copia prevista es manual con `pg_dump` (`deploy/ec2/README.md`, "Copias, actualización y retiro"), y queda en el mismo disco; hay que copiarla fuera de la instancia si se quiere protección ante la pérdida del host.
-- **La base comparte CPU y RAM con la aplicación y LiveKit.** La plantilla admite `t3.small` (2 GiB, valor por defecto) y `t3.medium` (4 GiB, no elegible para el plan FREE; ver sección 32); en `t3.small` la construcción de imágenes puede agotar la memoria, por eso el arranque crea 2 GiB de swap.
+- **La base comparte CPU y RAM con la aplicación y LiveKit.** La plantilla admite `t3.small` (2 GiB, valor por defecto) y `t3.medium` (4 GiB, no elegible para el plan FREE; ver sección 33); en `t3.small` la construcción de imágenes puede agotar la memoria, por eso el arranque crea 2 GiB de swap.
 - **La base se apaga con la instancia.** Un temporizador de systemd apaga la EC2 dos horas después de cada arranque; hasta volver a iniciarla desde la consola, la aplicación y la base no responden. Los datos persisten porque el disco y el volumen se conservan.
 - **Parches manuales.** La versión de imagen está fijada; actualizar PostgreSQL o el sistema operativo es una tarea del equipo.
 - **Un solo host, sin réplica ni alta disponibilidad.** Aceptable para la demostración; no para producción real.
@@ -918,7 +920,40 @@ La rúbrica pide un CRUD completo y la operación Update de las salas era débil
 
 ---
 
-## 32. Migración de la región AWS a sa-east-1 (São Paulo)
+## 32. Documentación del proyecto alineada al enunciado del Proyecto Integrador (Anexo A/C, sección 6)
+
+**Fecha:** 2026-11-24
+**Rama:** `docs/project-documentation`
+
+### Contexto
+
+El enunciado del Proyecto Integrador Final exige un README con secciones definidas (Anexo A), una justificación de las tecnologías, una descripción de la arquitectura y un documento de uso de IA (Anexo C). La documentación existente estaba repartida entre el README y este registro.
+
+### Alternativas consideradas
+
+- **Dejar todo en el README.** Lo vuelve inmanejable: ya mezclaba instalación, seguridad, API y despliegue.
+- **Documentos separados enlazados desde el README (elegida).**
+
+### Decisión
+
+- `README.md` se reorganiza con las secciones del Anexo A (Demo, Usuarios de prueba, Funcionalidades, Stack, Arquitectura, Cómo correrlo en local, Equipo, Uso de IA) y conserva el detalle operativo al final.
+- Se crean `docs/arquitectura.md` (diagramas Mermaid, flujo de una petición, ER y tabla de endpoints, que se movió desde el README), `docs/justificacion.md` y `docs/uso-de-ia.md`.
+- Los datos que no se pueden verificar en el repositorio (URLs, credenciales de prueba, video, nombres reales) quedan como marcadores `TODO` visibles.
+- Las secciones 2, 9, 10 y 11 reciben una nota de que Chime fue reemplazado por LiveKit (sección 12); la sección 3 anota que el backend usa hoy Vitest.
+
+### Justificación
+
+- Cada documento responde una pregunta distinta (cómo se usa, cómo está hecho, por qué, con qué ayuda) y puede evaluarse por separado.
+- Marcar lo desconocido evita documentar datos inventados.
+
+### Consecuencias
+
+- Los `TODO` deben completarse antes de la entrega. Al 26/11 ya se completaron URLs, credenciales y nombres; queda solo el link del video.
+- Si cambia la API, hay que actualizar la tabla de `docs/arquitectura.md` y no el README.
+
+---
+
+## 33. Migración de la región AWS a sa-east-1 (São Paulo)
 
 **Fecha:** 2026-11-29
 **Rama:** `chore/migrate-sa-east-1`

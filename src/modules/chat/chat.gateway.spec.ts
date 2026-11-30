@@ -787,7 +787,8 @@ describe('ChatGateway', () => {
           ],
           currentIndex: 0,
           isPlaying: true,
-          positionSeconds: 12,
+          // Playback keeps running on the real clock between calls.
+          positionSeconds: expect.closeTo(12, 1),
         }),
       );
     });

@@ -68,13 +68,13 @@ describe('currentTrack', () => {
 });
 
 describe('reconcilePlayerState', () => {
-  // reconcilePlayerState reads Date.now() itself; freeze the clock so the
-  // elapsed time since state.updatedAt is exactly 0 instead of a few ms.
+  // Playing positions add the elapsed time, so the clock must not move during a test.
   beforeEach(() => {
-    jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') });
+    jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
   });
+
   afterEach(() => {
-    jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it('con la lista vacía, no toca el player', () => {
