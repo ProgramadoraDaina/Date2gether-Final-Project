@@ -117,6 +117,7 @@ describe('RoomsService', () => {
       await service.createRoom('Reunión de Daina', 'owner-1');
 
       expect(inserts[0].values).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.not.objectContaining({ waitingRoomEnabled: expect.anything() }),
       );
     });
@@ -167,7 +168,6 @@ describe('RoomsService', () => {
 
       await expect(service.getByCodeOrThrow(room.code)).rejects.toThrow(NotFoundException);
     });
-
   });
 
   describe('joinRoom', () => {

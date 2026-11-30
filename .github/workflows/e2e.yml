@@ -15,6 +15,28 @@ permissions:
   contents: read
 
 jobs:
+  # Sin Postgres: el lint no ejecuta código. ESLint del backend (con reglas que
+  # usan tipos) corre sin --fix; oxlint del cliente solo falla con errores,
+  # los warnings no bloquean.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint:check
+
+      - run: pnpm --filter client lint
+
   unit-server:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -86,6 +86,7 @@ describe('RoomsService: revisión de notas', () => {
     expect(emitted).toHaveBeenCalledTimes(1);
     expect(emitted).toHaveBeenCalledWith({
       roomCode: room.code,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
       note: { content: 'Llevar hielo', revision: 4, updatedAt: expect.any(String) },
     });
 

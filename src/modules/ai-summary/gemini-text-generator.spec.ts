@@ -40,7 +40,10 @@ describe('GeminiTextGenerator', () => {
   });
 
   it('calls the configured model with the system instruction and returns trimmed text', async () => {
-    generateContent.mockResolvedValue({ text: '  A summary  ', candidates: [{ finishReason: 'STOP' }] });
+    generateContent.mockResolvedValue({
+      text: '  A summary  ',
+      candidates: [{ finishReason: 'STOP' }],
+    });
     const generator = setup({ GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-custom' });
 
     await expect(generator.generate(request)).resolves.toEqual({
@@ -53,6 +56,7 @@ describe('GeminiTextGenerator', () => {
       expect.objectContaining({
         model: 'gemini-custom',
         contents: 'hello',
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         config: expect.objectContaining({ systemInstruction: 'Summarize.' }),
       }),
     );
@@ -124,6 +128,7 @@ describe('GeminiTextGenerator', () => {
     generateContent.mockResolvedValue({ text: 'ok', candidates: [{ finishReason: 'STOP' }] });
     await setup({ GEMINI_API_KEY: 'k' }).generate(request);
     expect(generateContent).toHaveBeenCalledWith(
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
       expect.objectContaining({ config: expect.objectContaining({ maxOutputTokens: 2048 }) }),
     );
   });

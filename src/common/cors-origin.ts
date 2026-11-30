@@ -16,7 +16,7 @@ export function getCorsOrigin(env: NodeJS.ProcessEnv = process.env): string {
       "CORS_ORIGIN must be the frontend's own origin, not a wildcard. See .env.example.",
     );
   }
-  let normalized: string | null = null;
+  let normalized: string | null;
   try {
     normalized = new URL(origin).origin;
   } catch {
