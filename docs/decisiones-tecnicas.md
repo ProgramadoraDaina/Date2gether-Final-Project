@@ -144,7 +144,7 @@ Se eligió la tercera opción: `src/modules/auth/jwt-auth.module.ts` (`JwtAuthMo
 
 ## 5. MediaRegion de Chime en `sa-east-1` (São Paulo), control plane en `us-east-1`
 
-**Decisión histórica, sustituida por la sección 11:** la región de medios ahora es configurable y se usa `us-east-2` para este proyecto.
+**Decisión histórica, sustituida por la sección 11:** la región de medios ahora es configurable y para el despliegue actual se usa `sa-east-1` (antes `us-east-2`; ver sección 33).
 
 **Fecha:** 2026-10-25
 **Rama:** `feature/voice-video-call`
@@ -316,7 +316,7 @@ La consulta `GetAccountPlanState` confirmó `FREE` y `ACTIVE`. El nuevo AWS expe
 
 `AWS_CHIME_ENABLED` exige activación explícita; su valor por defecto es `false`. Así se puede continuar con cuentas, invitados y chat mientras se decide sobre el acceso a Chime. En modo deshabilitado se devuelve HTTP 503 antes de consultar AWS. Las credenciales se resuelven con el perfil local `date2gether`, compatible con `aws login`, o con un rol en AWS. Los errores externos se convierten en mensajes de servicio sin divulgar identificadores ni políticas.
 
-`AWS_REGION=us-east-2` representa la región seleccionada. `AWS_CHIME_MEDIA_REGION` usa esa región como valor por defecto. `AWS_CHIME_REGION=us-east-1` identifica el endpoint de control compatible; requiere acceso autorizado a esa región y no se contacta mientras Chime esté deshabilitado. Esto reemplaza la selección fija de São Paulo de la sección 5.
+`AWS_REGION=sa-east-1` representa la región seleccionada. `AWS_CHIME_MEDIA_REGION` usa esa región como valor por defecto. `AWS_CHIME_REGION=us-east-1` identifica el endpoint de control compatible; requiere acceso autorizado a esa región y no se contacta mientras Chime esté deshabilitado. Esto reemplaza la selección fija de São Paulo de la sección 5.
 
 Los ingresos simultáneos comparten una promesa por sala en el proceso. El token idempotente de creación deriva del ID de sala y de su reunión anterior, para que un mismo intento no genere reuniones distintas entre procesos. Los tests simulan AWS y verifican también reintentos tras fallos.
 
@@ -335,7 +335,7 @@ El backend confirma la sala y el pase de participante, crea idempotentemente su 
 
 El cliente muestra grilla, audio remoto, controles y selección de cámara/micrófono. Ambos medios se conectan apagados hasta que la persona los active. Se puede continuar sin un dispositivo o con sus permisos rechazados. La salida desconecta y libera los tracks mediante el ciclo de vida de los componentes oficiales.
 
-El despliegue de una EC2 en `us-east-2` incluye aplicación, PostgreSQL, LiveKit, Caddy con HTTPS y TURN/TLS. Las claves se generan en la instancia y quedan en archivos ignorados por Git. La API de producción usa `/api`, incluido el path de Socket.io, para mantener un solo origen HTTPS. La IP se reserva para conservar los enlaces al detener y volver a iniciar EC2. El apagado automático limita el tiempo de cómputo; EBS e IPv4 mantienen costos residuales.
+El despliegue de una EC2 en `sa-east-1` incluye aplicación, PostgreSQL, LiveKit, Caddy con HTTPS y TURN/TLS. Las claves se generan en la instancia y quedan en archivos ignorados por Git. La API de producción usa `/api`, incluido el path de Socket.io, para mantener un solo origen HTTPS. La IP se reserva para conservar los enlaces al detener y volver a iniciar EC2. El apagado automático limita el tiempo de cómputo; EBS e IPv4 mantienen costos residuales.
 
 La columna antigua de Chime se conserva para no reescribir migraciones ni borrar datos. No se utiliza para las llamadas nuevas. La configuración está en [deploy/ec2](../deploy/ec2/README.md); la validación final requiere el despliegue y una prueba real desde distintas redes.
 
@@ -777,7 +777,7 @@ La sección 2 eligió Chime SDK por ser nativo de AWS. La sección 11 documentó
 
 ### Decisión
 
-LiveKit de código abierto (`livekit/livekit-server`, versión fijada en `deploy/ec2/compose.yaml`) corre junto con la API, el frontend y Caddy en la misma EC2 de `us-east-2`. El backend emite pases JWT de corta duración con `livekit-server-sdk`; el cliente usa `livekit-client` y los componentes oficiales de React. Cupo predeterminado: 6 participantes por llamada, aplicado por LiveKit al conectar.
+LiveKit de código abierto (`livekit/livekit-server`, versión fijada en `deploy/ec2/compose.yaml`) corre junto con la API, el frontend y Caddy en la misma EC2 de `sa-east-1`. El backend emite pases JWT de corta duración con `livekit-server-sdk`; el cliente usa `livekit-client` y los componentes oficiales de React. Cupo predeterminado: 6 participantes por llamada, aplicado por LiveKit al conectar.
 
 ### Justificación
 
@@ -803,7 +803,7 @@ LiveKit de código abierto (`livekit/livekit-server`, versión fijada en `deploy
 
 ### Contexto
 
-El proyecto necesita una base PostgreSQL alojada en la nube, no en la computadora de un integrante. La cuenta de AWS del proyecto usa el plan FREE del nuevo AWS experience, con una única región (`us-east-2`) y créditos limitados. Los servicios disponibles dependen de ese plan, y los administrados se cobran por separado de la EC2.
+El proyecto necesita una base PostgreSQL alojada en la nube, no en la computadora de un integrante. La cuenta de AWS del proyecto usa el plan FREE del nuevo AWS experience, y créditos limitados. Se creyó que el plan restringía la cuenta a una única región; la verificación del 2026-11-29 mostró que no es así (sección 33). Los servicios disponibles dependen de ese plan, y los administrados se cobran por separado de la EC2.
 
 ### Alternativas consideradas
 
@@ -826,7 +826,7 @@ Esto cumple el requisito de que la base esté alojada en un servicio en la nube 
 ### Consecuencias y tradeoffs
 
 - **Sin copias automáticas ni recuperación a un punto en el tiempo.** La única copia prevista es manual con `pg_dump` (`deploy/ec2/README.md`, "Copias, actualización y retiro"), y queda en el mismo disco; hay que copiarla fuera de la instancia si se quiere protección ante la pérdida del host.
-- **La base comparte CPU y RAM con la aplicación y LiveKit.** La plantilla admite `t3.small` (2 GiB) y `t3.medium` (4 GiB, valor por defecto); en `t3.small` la construcción de imágenes puede agotar la memoria, por eso el arranque crea 2 GiB de swap.
+- **La base comparte CPU y RAM con la aplicación y LiveKit.** La plantilla admite `t3.small` (2 GiB, valor por defecto) y `t3.medium` (4 GiB, no elegible para el plan FREE; ver sección 33); en `t3.small` la construcción de imágenes puede agotar la memoria, por eso el arranque crea 2 GiB de swap.
 - **La base se apaga con la instancia.** Un temporizador de systemd apaga la EC2 dos horas después de cada arranque; hasta volver a iniciarla desde la consola, la aplicación y la base no responden. Los datos persisten porque el disco y el volumen se conservan.
 - **Parches manuales.** La versión de imagen está fijada; actualizar PostgreSQL o el sistema operativo es una tarea del equipo.
 - **Un solo host, sin réplica ni alta disponibilidad.** Aceptable para la demostración; no para producción real.
@@ -951,3 +951,35 @@ El enunciado del Proyecto Integrador Final exige un README con secciones definid
 - Los `TODO` deben completarse antes de la entrega. Al 26/11 ya se completaron URLs, credenciales y nombres; queda solo el link del video.
 - Si cambia la API, hay que actualizar la tabla de `docs/arquitectura.md` y no el README.
 
+---
+
+## 33. Migración de la región AWS a sa-east-1 (São Paulo)
+
+**Fecha:** 2026-11-29
+**Rama:** `chore/migrate-sa-east-1`
+
+### Contexto
+
+El criterio de región más cercana para usuarios en Argentina apunta a `sa-east-1` (São Paulo). La demo estaba desplegada en `us-east-2` (Ohio).
+
+### Por qué se desplegó originalmente en us-east-2
+
+Se creyó que la experiencia de AWS de la cuenta (plan FREE del nuevo AWS experience) la limitaba a una única región. Por eso la documentación, la plantilla de CloudFormation y el script de despliegue fijaron `us-east-2`.
+
+### Verificación
+
+El 2026-11-29 se ejecutó `aws ec2 run-instances --dry-run --region sa-east-1` y respondió `DryRunOperation` (la operación habría tenido éxito). La cuenta no está restringida a una sola región, de modo que la suposición original era incorrecta.
+
+### Decisión
+
+Mover el despliegue EC2 de `us-east-2` a `sa-east-1`. Se actualizaron `deploy/ec2/deploy.sh`, `deploy/ec2/cloudformation.json`, la guía `deploy/ec2/README.md` y las referencias en la documentación del repositorio. Las afirmaciones de región única de las secciones anteriores quedaron corregidas en el lugar.
+
+### Consecuencias
+
+- **Latencia:** menor para las llamadas desde Argentina (aproximadamente 150 ms hacia Ohio frente a unos 30 ms hacia São Paulo).
+- **Costo:** los precios de EC2 en `sa-east-1` son más altos que en Ohio; los créditos del plan lo cubren.
+- **IP reservada:** la Elastic IP cambia, por lo que hay que actualizar el registro de duckdns.
+- **Limpieza:** el stack de Ohio se elimina después de verificar el nuevo despliegue.
+- **Tipo de instancia:** el primer intento de crear el stack en `sa-east-1` falló porque el valor por defecto de la plantilla era `t3.medium`, que no es elegible para el plan FREE. El despliegue de Ohio siempre había pasado `t3.small` de forma explícita. El valor por defecto pasó a ser `t3.small`; el riesgo de falta de memoria al construir imágenes se mitiga con los 2 GiB de swap que crea el arranque (sección 28).
+- **Plantilla:** hay que volver a ejecutar `cfn-lint` con `--regions sa-east-1`.
+- **Datos:** la base de datos se vació el 2026-11-29 antes de la migración, por lo que no se migraron datos.

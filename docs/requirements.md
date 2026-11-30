@@ -325,7 +325,7 @@ El cupo por sala queda fijado en 6 personas. La cantidad de salas simultáneas y
 
 ## Infraestructura y recursos
 
-Para la entrega académica, el equipo utilizará **AWS EC2 con LiveKit autohospedado** en `us-east-2`, con un máximo objetivo de seis personas por sala. Esta decisión reemplaza la integración de Chime SDK y el objetivo anterior de 100 participantes. Esta decisión autoriza servicios administrados y reemplaza la restricción anterior de alojamiento propio sin APIs comerciales. La aplicación y la base de datos se despliegan en la infraestructura del proyecto; LiveKit gestiona la señalización y distribución de audio y video; NestJS conserva la identidad y las reglas de acceso. El reconocimiento de voz puede resolverse en el dispositivo o mediante la infraestructura aprobada.
+Para la entrega académica, el equipo utilizará **AWS EC2 con LiveKit autohospedado** en `sa-east-1`, con un máximo objetivo de seis personas por sala. Esta decisión reemplaza la integración de Chime SDK y el objetivo anterior de 100 participantes. Esta decisión autoriza servicios administrados y reemplaza la restricción anterior de alojamiento propio sin APIs comerciales. La aplicación y la base de datos se despliegan en la infraestructura del proyecto; LiveKit gestiona la señalización y distribución de audio y video; NestJS conserva la identidad y las reglas de acceso. El reconocimiento de voz puede resolverse en el dispositivo o mediante la infraestructura aprobada.
 
 La comunicación entre distintas redes debe funcionar usando los servicios de medios de AWS configurados para el proyecto. La grabación permanece en el equipo de quien graba; los efectos de fondo se procesan en el cliente.
 
