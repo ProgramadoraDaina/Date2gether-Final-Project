@@ -20,7 +20,10 @@ export class TranscriptHistoryController {
 
   @Get(':sessionId/transcript')
   @Header('Cache-Control', 'no-store')
-  getForSession(@Param('sessionId', ParseUUIDPipe) sessionId: string, @CurrentUser() user: AccessTokenPayload) {
+  getForSession(
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @CurrentUser() user: AccessTokenPayload,
+  ) {
     return this.history.getForSession(sessionId, user.sub);
   }
 }

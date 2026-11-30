@@ -65,7 +65,10 @@ export class BreakoutRoomsController {
 
   @Post(':roomCode/breakouts/:breakoutId/token')
   @Header('Cache-Control', 'no-store')
-  issueToken(@Req() request: ParticipantRequest, @Param('breakoutId', ParseUUIDPipe) breakoutId: string) {
+  issueToken(
+    @Req() request: ParticipantRequest,
+    @Param('breakoutId', ParseUUIDPipe) breakoutId: string,
+  ) {
     return this.breakoutRooms.issueBreakoutToken(breakoutId, request.room.id, request.participant);
   }
 

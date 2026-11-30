@@ -154,6 +154,7 @@ describe('AuthService', () => {
 
       await expect(service.refresh(token)).rejects.toThrow('reutilizado');
       expect(revokeAllChain.set).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.objectContaining({ revokedAt: expect.any(Date) }),
       );
     });
@@ -184,6 +185,7 @@ describe('AuthService', () => {
       expect(result.accessToken).toBeDefined();
       expect(result.refreshToken).toBeDefined();
       expect(revokeChain.set).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.objectContaining({ revokedAt: expect.any(Date) }),
       );
     });

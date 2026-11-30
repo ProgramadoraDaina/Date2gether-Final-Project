@@ -93,6 +93,7 @@ describe('0016 down-migration self-gating (real Postgres)', () => {
       roomIds.push(retired.id, active.id);
 
       const error = await runDownMigrationExpectingFailure();
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
       expect(error).toMatchObject({ message: expect.stringMatching(/duplicated/i) });
       expect(await columnsStillExist()).toBe(true);
       expect(await slotsTableStillExists()).toBe(true);
@@ -127,6 +128,7 @@ describe('0016 down-migration self-gating (real Postgres)', () => {
       requestIds.push(requestId);
 
       const error = await runDownMigrationExpectingFailure();
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
       expect(error).toMatchObject({ message: expect.stringMatching(/no TTL/i) });
       expect(await columnsStillExist()).toBe(true);
       expect(await slotsTableStillExists()).toBe(true);

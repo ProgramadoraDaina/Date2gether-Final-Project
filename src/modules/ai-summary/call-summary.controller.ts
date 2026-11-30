@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -14,7 +24,10 @@ export class CallSummaryController {
 
   @Get(':sessionId/summary')
   @Header('Cache-Control', 'no-store')
-  get(@Param('sessionId', ParseUUIDPipe) sessionId: string, @CurrentUser() user: AccessTokenPayload) {
+  get(
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @CurrentUser() user: AccessTokenPayload,
+  ) {
     return this.summaries.get(sessionId, user.sub);
   }
 
