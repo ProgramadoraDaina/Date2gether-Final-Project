@@ -26,7 +26,11 @@ describe('CallSummaryController', () => {
   it('uses the user id from the token, never from the request', async () => {
     await controller.get('session-1', user);
     expect(service.get).toHaveBeenCalledWith('session-1', 'user-1');
-    await controller.generate('session-1', Object.assign(new GenerateSummaryDto(), { language: 'en' }), user);
+    await controller.generate(
+      'session-1',
+      Object.assign(new GenerateSummaryDto(), { language: 'en' }),
+      user,
+    );
     expect(service.generate).toHaveBeenCalledWith('session-1', 'user-1', 'en');
   });
 
@@ -36,22 +40,35 @@ describe('CallSummaryController', () => {
   });
 
   it('applies a stricter throttle (5 per minute) to the generate endpoint only', () => {
-    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', CallSummaryController.prototype.generate)).toBe(5);
-    expect(Reflect.getMetadata('THROTTLER:TTLdefault', CallSummaryController.prototype.generate)).toBe(60_000);
-    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', CallSummaryController.prototype.get)).toBeUndefined();
+    expect(
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
+      Reflect.getMetadata('THROTTLER:LIMITdefault', CallSummaryController.prototype.generate),
+    ).toBe(5);
+    expect(
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
+      Reflect.getMetadata('THROTTLER:TTLdefault', CallSummaryController.prototype.generate),
+    ).toBe(60_000);
+    expect(
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
+      Reflect.getMetadata('THROTTLER:LIMITdefault', CallSummaryController.prototype.get),
+    ).toBeUndefined();
   });
 
-  it.each(['get', 'generate'] as const)('validates the sessionId as a UUID on %s', async (method) => {
-    const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, CallSummaryController, method) as Record<
-      string,
-      { data: string; pipes: unknown[] }
-    >;
-    const param = Object.values(args).find((arg) => arg.data === 'sessionId');
-    expect(param?.pipes).toContain(ParseUUIDPipe);
-    await expect(
-      new ParseUUIDPipe().transform('not-a-uuid', { type: 'param', data: 'sessionId' }),
-    ).rejects.toMatchObject({ status: 400 });
-  });
+  it.each(['get', 'generate'] as const)(
+    'validates the sessionId as a UUID on %s',
+    async (method) => {
+      const args = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        CallSummaryController,
+        method,
+      ) as Record<string, { data: string; pipes: unknown[] }>;
+      const param = Object.values(args).find((arg) => arg.data === 'sessionId');
+      expect(param?.pipes).toContain(ParseUUIDPipe);
+      await expect(
+        new ParseUUIDPipe().transform('not-a-uuid', { type: 'param', data: 'sessionId' }),
+      ).rejects.toMatchObject({ status: 400 });
+    },
+  );
 
   it('validates the language: only es or en', async () => {
     const ok = await validate(plainToInstance(GenerateSummaryDto, { language: 'en' }));

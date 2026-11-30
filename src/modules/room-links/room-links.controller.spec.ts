@@ -6,6 +6,7 @@ import { ROOM_ROLES_KEY } from '../rooms/decorators/room-roles.decorator';
 import { RoomRolesGuard } from '../rooms/guards/room-roles.guard';
 import { RoomLinksController } from './room-links.controller';
 
+// eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
 const handler = (name: 'list' | 'add' | 'remove') => RoomLinksController.prototype[name];
 
 describe('RoomLinksController: permisos', () => {

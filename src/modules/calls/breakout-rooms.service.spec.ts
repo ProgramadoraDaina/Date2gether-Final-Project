@@ -420,6 +420,7 @@ describe('BreakoutRoomsService', () => {
       await service.updatePolicy(row.id, roomId, admin, { joinPolicy: 'open' });
 
       expect(db.breakoutRoomsUpdateSet).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.not.objectContaining({ leavePolicy: expect.anything() }),
       );
     });
@@ -435,6 +436,7 @@ describe('BreakoutRoomsService', () => {
       await service.updatePolicy(row.id, roomId, admin, { leavePolicy: 'free_return' });
 
       expect(db.breakoutRoomsUpdateSet).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.not.objectContaining({ joinPolicy: expect.anything() }),
       );
     });

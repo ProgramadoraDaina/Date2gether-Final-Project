@@ -42,7 +42,10 @@ export interface CallSummaryResponse {
 const LANGUAGE_NAMES: Record<SummaryLanguage, string> = { es: 'Spanish', en: 'English' };
 // Section headings are fixed per language: the model otherwise copies the English ones
 // from the instructions into a Spanish summary.
-const SECTION_HEADINGS: Record<SummaryLanguage, { points: string; decisions: string; none: string }> = {
+const SECTION_HEADINGS: Record<
+  SummaryLanguage,
+  { points: string; decisions: string; none: string }
+> = {
   es: { points: 'Puntos clave', decisions: 'Decisiones y tareas', none: 'Ninguna' },
   en: { points: 'Key points', decisions: 'Decisions and action items', none: 'None' },
 };
@@ -67,7 +70,10 @@ export function buildPrompt(lines: TranscriptEntry[], language: SummaryLanguage)
     .map((line) => {
       const time = line.spokenAt.toISOString().slice(11, 19);
       // Neutralize an injected closing tag so the transcript cannot escape its delimiters.
-      return `[${time}] ${singleLine(line.speakerName)}: ${singleLine(line.content)}`.replace(CLOSING_TAG, '< /transcript');
+      return `[${time}] ${singleLine(line.speakerName)}: ${singleLine(line.content)}`.replace(
+        CLOSING_TAG,
+        '< /transcript',
+      );
     })
     .join('\n');
   return { system, prompt: `<transcript>\n${body}\n</transcript>`, length: body.length };
@@ -126,9 +132,7 @@ export class CallSummaryService {
 
     const { system, prompt, length } = buildPrompt(lines, language);
     if (length > MAX_TRANSCRIPT_CHARS) {
-      throw new PayloadTooLargeException(
-        'This transcript is too long to summarize with AI',
-      );
+      throw new PayloadTooLargeException('This transcript is too long to summarize with AI');
     }
 
     let result;
@@ -165,7 +169,8 @@ export class CallSummaryService {
   }
 
   private toHttpError(error: unknown): HttpException {
-    const reason: AiFailureReason = error instanceof AiGenerationError ? error.reason : 'unavailable';
+    const reason: AiFailureReason =
+      error instanceof AiGenerationError ? error.reason : 'unavailable';
     if (reason !== 'not_configured') {
       // Reason only: never the SDK error object, which can echo request details.
       this.logger.warn(`AI summary failed: ${reason}`);

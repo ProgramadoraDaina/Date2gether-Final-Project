@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   BadRequestException,
   type ArgumentsHost,
@@ -23,7 +23,7 @@ function makeHost(type: string = 'http', headersSent = false) {
 
 describe('AllExceptionsFilter', () => {
   let errorSpy: ReturnType<typeof vi.spyOn>;
-  let warnSpy: ReturnType<typeof vi.spyOn>;
+  let warnSpy: MockInstance<Logger['warn']>;
 
   beforeEach(() => {
     errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
