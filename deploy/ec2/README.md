@@ -2,7 +2,7 @@
 
 La aplicación utiliza LiveKit autohospedado para audio y video, con **6 participantes por llamada** de forma predeterminada. Registro, invitados con nombre, roles y chat siguen en NestJS/Socket.io. La cámara y el micrófono empiezan apagados en el lobby; cada persona puede probarlos y confirmar con qué dispositivos y estados entra. El cupo lo aplica LiveKit al conectar: tener un token no reserva un lugar. El chat no aplica todavía un cupo de admisión equivalente.
 
-Una EC2 en **sa-east-1** ejecuta frontend, API, PostgreSQL, LiveKit y Caddy con Docker Compose. EC2 está admitido en el plan FREE del nuevo AWS experience; no requiere Chime SDK ni activar funciones avanzadas. El consumo de cómputo, disco, IPv4 y tráfico se descuenta de los créditos según sus condiciones. Verificar saldo y vencimiento en **AWS Settings > Billing**. La región (`sa-east-1`, São Paulo) la fija el script de despliegue; no depende de ningún ajuste de la cuenta.
+Una EC2 en **sa-east-1** ejecuta frontend, API, PostgreSQL, LiveKit y Caddy con Docker Compose. EC2 está admitido en el plan FREE del nuevo AWS experience; no requiere Chime SDK ni activar funciones avanzadas. El consumo de cómputo, disco, IPv4 y tráfico se descuenta de los créditos según sus condiciones. Verificar saldo y vencimiento en **AWS Settings > Billing**. El script usa `sa-east-1` (São Paulo). Antes de desplegar, confirmá la región asignada al proyecto en **AWS Settings > View all projects > Overview > Additional Info > Region**.
 
 Es un despliegue de demostración, con un único host y sin alta disponibilidad. El límite de seis no es una certificación de rendimiento: hay que hacer la prueba real desde varias redes antes de la presentación. Está previsto probar una llamada a la vez, con video adaptativo de hasta 360p en la interfaz; no se garantizan varias salas simultáneas.
 
@@ -63,6 +63,12 @@ sudo docker compose -f deploy/ec2/compose.yaml up -d --force-recreate backend
 ```
 
 `read -s` evita que la clave quede en pantalla o en el historial de la terminal. Sin la clave la aplicación funciona igual y el resumen responde 503.
+
+### Recuperación de contraseña por email (opcional)
+
+Para habilitar el envío, configurá `SMTP_USER`, `SMTP_PASS` y `APP_URL` en `deploy/ec2/runtime/runtime.env`. Usá la URL pública completa del frontend (`ApplicationUrl`) como `APP_URL`. El servidor predeterminado es `smtp.gmail.com:465`. Para usar otro proveedor, configurá `SMTP_HOST` y `SMTP_PORT`. También podés definir `MAIL_FROM`.
+
+Recreá el contenedor `backend` con el mismo comando de la sección anterior para aplicar la configuración. Comprobá el flujo con una cuenta de prueba y verificá que el enlace recibido apunte a la URL pública.
 
 No compartir logs que incluyan datos de usuarios, nombres de sala o tokens. `configure.py` no imprime secretos. Si hay dominio propio, esperar a que los tres registros DNS resuelvan a la IP antes de exigir que HTTPS responda.
 

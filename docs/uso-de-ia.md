@@ -7,19 +7,19 @@ Este documento describe, con evidencia del repositorio, cómo se usó inteligenc
 | Herramienta | Uso | Evidencia en el repositorio |
 | --- | --- | --- |
 | **Claude Code** (Anthropic), agente de línea de comandos | Exploración del código, implementación de cambios, depuración, documentación y pruebas | `AGENTS.md` (instrucciones para el agente), `openspec/` (artefactos del flujo SDD) |
-| **OpenAI Codex** | Generación de código para el rediseño de la sala de espera y del botón de cerrar sesión | Ramas `codex/waiting-room-redesign` (PR #41, commit `b92507a`) y `codex/fix-logout-button` (PR #51), creadas por Alex Sanchez |
-| **gentle-ai** sobre Claude Code | Arnés que agrega al agente un flujo de trabajo (ODD), memoria persistente entre sesiones (Engram), un índice del código (CodeGraph) y subagentes para explorar o verificar | Ramas de Jonatan Luque; los documentos de cada funcionalidad se guardaban en `odd/tasks/`, excluido de git |
+| **OpenAI Codex** | Código para la sala de espera y el botón de cerrar sesión, y revisión y actualización de esta documentación | Ramas `codex/waiting-room-redesign` ([PR #41](https://github.com/ProgramadoraDaina/Date2gether-Final-Project/pull/41), commit `b92507a`) y `codex/fix-logout-button` ([PR #51](https://github.com/ProgramadoraDaina/Date2gether-Final-Project/pull/51)), creadas por Alex Sanchez |
+| **gentle-ai** sobre Claude Code | Arnés que agrega al agente un flujo de trabajo (ODD), memoria persistente entre sesiones (Engram), un índice del código (CodeGraph) y subagentes para explorar o verificar | El equipo describe este flujo en el trabajo de Jonatan Luque. Sus documentos de tarea de `odd/tasks/` quedaron fuera del repositorio. |
 | **Playwright** manejado por el agente | Pruebas en un navegador real con dos cuentas, cámara y micrófono simulados, contra LiveKit local | Guiones fuera del repositorio; los hallazgos quedaron en el PR #56 |
 
-El equipo repartía las tareas en un tablero de Trello y cada integrante creaba la rama de la tarea que tenía asignada; por eso el autor de cada rama indica quién hizo esa parte. Con ese criterio, Codex se usó en el rediseño de la sala de espera y el resto del trabajo asistido por IA se hizo con Claude Code.
+El equipo repartía las tareas en Trello. Las ramas y los PR identifican a sus autores y permiten consultar los cambios. La declaración de herramientas combina ese historial con lo informado por quienes hicieron el trabajo.
 
 Cómo se organizó el trabajo con el agente:
 
-- **Desarrollo guiado por especificaciones (SDD).** Los cambios grandes se descomponen en fases con artefactos escritos: exploración, propuesta, especificaciones, diseño, tareas, implementación y verificación. Quedan cuatro cambios en `openspec/changes/`: `call-participation-timeline`, `permanent-scheduled-rooms`, `breakout-rooms` y `breakout-rooms-ux-fix`. El archivo `state.yaml` de cada cambio registra qué fases se completaron y qué tareas se implementaron.
+- **Desarrollo guiado por especificaciones (SDD).** Los cambios grandes se descomponen en fases con artefactos escritos: exploración, propuesta, especificaciones, diseño, tareas, implementación y verificación. Quedan cuatro cambios en `openspec/changes/`: `call-participation-timeline`, `permanent-scheduled-rooms`, `breakout-rooms` y `breakout-rooms-ux-fix`. El cambio `call-participation-timeline` incluye un [`state.yaml`](../openspec/changes/call-participation-timeline/state.yaml) con las fases y tareas completadas. Los otros cambios conservan sus propios documentos de propuesta, diseño, especificación o tareas.
 - **Pruebas primero.** `openspec/config.yaml` activa `strict_tdd: true` y define los comandos de prueba que el agente debe ejecutar.
 - **Una persona dirige y revisa.** El agente propone e implementa; las decisiones de diseño y el código resultante se revisan antes de integrarse, y las decisiones importantes se registran en [decisiones-tecnicas.md](decisiones-tecnicas.md).
 
-**Revisión entre integrantes.** Los cambios entraron a `develop` por pull requests. Según GitHub, de los 50 pull requests integrados a `develop`, 27 los integró un integrante distinto del autor (Daina integró 12 de otros, Jonatan 8 y Alex 7) y 23 los integró su propio autor (17 de Daina y 6 de Jonatan). La revisión cruzada fue la práctica habitual, aunque no se aplicó en todos los casos. No se midió qué proporción del código fue generada o asistida por IA.
+**Revisión entre integrantes.** En el corte de `develop` del commit [`3a0a70d`](https://github.com/ProgramadoraDaina/Date2gether-Final-Project/commit/3a0a70d7e815a6bc38e09b7b5093252e67975d56), GitHub registraba 60 PR integrados. En 35, la persona que integró el cambio era distinta de su autor. En 45, quedó registrada una aprobación de otra persona. El equipo no midió qué proporción del código fue generada o asistida por IA.
 
 ## Metodologías de trabajo con IA
 
@@ -27,7 +27,7 @@ El equipo combinó varias metodologías según el momento:
 
 - **SDD (Spec-Driven Development).** Para cambios grandes se escribió primero la especificación y se avanzó por fases: propuesta, especificaciones, diseño, tareas, implementación y verificación. Evidencia: `openspec/changes/call-participation-timeline/` (`proposal.md`, `specs/`, `design.md`, `tasks.md`, `state.yaml`) y `openspec/changes/permanent-scheduled-rooms/` (con `verify-report.md`).
 - **TDD (pruebas primero).** `openspec/config.yaml` define `strict_tdd: true`, y `state.yaml` registra ciclos rojo-verde (por ejemplo `src/app-setup.spec.ts`). Evidencia en pruebas: `src/modules/auth/guards/roles.guard.spec.ts`, `src/modules/auth/guards/ws-jwt-auth.guard.spec.ts`, `src/modules/rooms/guards/room-roles.guard.spec.ts`, `src/modules/auth/auth.service.spec.ts` y recorridos E2E como `e2e/auth.spec.ts` y `e2e/admin-and-room-delete.spec.ts`.
-- **ODD (Organic Driven Development).** Es el flujo que trae el arnés gentle-ai y que usó Jonatan Luque. En vez de fijar todas las fases de antemano como en SDD, el agente sigue siempre los mismos pasos y ajusta su profundidad al tamaño del pedido: (1) confirmar que el pedido autoriza cambiar código, (2) explorar el código existente, (3) preguntar solo lo que es una decisión de producto, (4) clasificar la tarea como chica o grande, (5) en las grandes, escribir antes de tocar código un documento con los requisitos citados textualmente, las tareas y una bitácora, (6) implementar tarea por tarea con prueba primero (rojo y después verde) y (7) cerrar informando qué se verificó, qué quedó pendiente y el riesgo del cambio. Las tareas chicas se hacen directo, sin documento. Hay documentos de tareas de ODD para los avatares, los subtítulos en vivo, los emojis y sonidos de sala, las correcciones generales (PR #27), las mini salas y sus transiciones, el rediseño visual y los ajustes posteriores; las tareas chicas (como los arreglos de los PR #54, #56 y #57) se hicieron directo. Esos documentos quedaron fuera del repositorio porque eran notas de trabajo del agente.
+- **ODD (Organic Driven Development).** Es un flujo de [Gentle AI](https://github.com/Gentleman-Programming/gentle-ai/blob/main/docs/usage.md#organic-driven-development-odd). Según lo registrado por el equipo, Jonatan Luque lo usó sobre Claude Code. En vez de fijar todas las fases de antemano como en SDD, el agente sigue siempre los mismos pasos y ajusta su profundidad al tamaño del pedido: (1) confirmar que el pedido autoriza cambiar código, (2) explorar el código existente, (3) preguntar solo lo que es una decisión de producto, (4) clasificar la tarea como chica o grande, (5) en las grandes, escribir antes de tocar código un documento con los requisitos citados textualmente, las tareas y una bitácora, (6) implementar tarea por tarea con prueba primero (rojo y después verde) y (7) cerrar informando qué se verificó, qué quedó pendiente y el riesgo del cambio. Las tareas chicas se hacen directo, sin documento. Hay documentos de tareas de ODD para los avatares, los subtítulos en vivo, los emojis y sonidos de sala, las correcciones generales (PR #27), las mini salas y sus transiciones, el rediseño visual y los ajustes posteriores; las tareas chicas (como los arreglos de los PR #54, #56 y #57) se hicieron directo. Esos documentos quedaron fuera del repositorio porque eran notas de trabajo del agente.
 
 ## Tareas en las que la usamos
 
@@ -46,7 +46,7 @@ El equipo combinó varias metodologías según el momento:
 
 - Redacción de las decisiones técnicas, la guía de despliegue en EC2 y los artefactos de diseño de `openspec/`.
 - Pruebas unitarias y de componentes colocadas junto al código (`*.spec.ts`, `*.spec.tsx`) y pruebas E2E con Playwright (`e2e/`).
-- Esta documentación final (README, arquitectura, justificación y este documento) se redactó con Claude Code a partir del contenido del repositorio. El agente dejó marcados los datos que no podía verificar, y el equipo los completó y revisó.
+- La primera versión del README y de las guías de arquitectura, justificación y uso de IA se redactó con Claude Code a partir del repositorio. Para esta actualización se usó Codex para contrastar la documentación con el código, corregir discrepancias e incorporar el video de la demo.
 
 ## Un caso en que la IA ayudó bien
 
@@ -74,7 +74,7 @@ Autoría: los artefactos de `openspec/changes/call-participation-timeline/` los 
 
 **Otro caso (Jonatan Luque): un arreglo que pasaba las pruebas y no funcionaba.**
 
-Al entrar a una mini sala se perdía el estado del micrófono y la cámara. El agente propuso guardar ese estado dentro del componente de la llamada (`MeetingRoom`) y escribió una prueba que lo confirmaba; la prueba pasaba. Al probarlo en un navegador real con Playwright, el micrófono seguía volviendo a encenderse. Con registros temporales se vio la causa: al cambiar de sala se desmonta y se vuelve a montar **todo** `MeetingRoom`, así que el estado guardado ahí se perdía; la prueba solo volvía a renderizar el componente y nunca lo desmontaba. La corrección movió el estado a la página de la sala, que sobrevive al cambio (`devicesRef` en `client/src/app/room/[code]/page.tsx`), y la prueba pasó a desmontar y montar de nuevo para reproducir el caso real (commit `365296a`, PR #56).
+Al entrar a una mini sala se perdía el estado del micrófono y la cámara. El agente propuso guardar ese estado dentro del componente de la llamada (`MeetingRoom`) y escribió una prueba que lo confirmaba; la prueba pasaba. Al probarlo en un navegador real con Playwright, el micrófono seguía volviendo a encenderse. Con registros temporales se vio la causa: al cambiar de sala se desmonta y se vuelve a montar **todo** `MeetingRoom`, así que el estado guardado ahí se perdía; la prueba solo volvía a renderizar el componente y nunca lo desmontaba. La corrección movió el estado a la página de la sala, que sobrevive al cambio (`callDevicesRef` en `client/src/app/room/[code]/page.tsx`, que se pasa como `devicesRef`), y la prueba pasó a desmontar y montar de nuevo para reproducir el caso real (commit `365296a`, PR #56).
 
 **Lección:** una prueba escrita por la misma IA que escribió el arreglo puede repetir su misma suposición. Lo que la desmintió fue probar el recorrido real en el navegador.
 
@@ -86,9 +86,9 @@ El producto tiene una función de IA: el **resumen de una llamada**. El resto de
 
 **Qué hace.** Quien participó en una sesión puede pulsar **Resumir con IA** en su transcripción. El backend lee las frases guardadas en `transcript_lines`, arma un prompt (resumen breve, puntos clave, decisiones y tareas; texto plano, en español o inglés) y guarda el resultado en `call_summaries`. Hay **un solo resumen por sesión**: las siguientes peticiones devuelven el guardado, lo que protege la cuota. Endpoints: `GET` y `POST /calls/sessions/:sessionId/summary` (ver [arquitectura.md](arquitectura.md)).
 
-**Quién puede usarla.** Solo cuentas que participaron en esa sesión; si no, la respuesta es 404, igual que con la transcripción.
+**Quién puede usarla.** Pueden usarla las cuentas que participaron en la sesión. Si la sesión no es accesible para esa cuenta, la API devuelve 404, igual que para la transcripción.
 
-**Cómo se protege la clave.** `GEMINI_API_KEY` existe solo en el entorno del backend: en EC2 se agrega una vez a `deploy/ec2/runtime/runtime.env` (ignorado por git; procedimiento en `deploy/ec2/README.md`) y `configure.py` no la imprime. El navegador nunca la ve; los errores del SDK no se devuelven al cliente y en los registros solo queda un motivo.
+**Cómo se protege la clave.** En EC2, `GEMINI_API_KEY` se agrega al archivo privado `deploy/ec2/runtime/runtime.env`, excluido de Git y compartido por los contenedores del backend y PostgreSQL. El backend usa la clave para las llamadas a Gemini. `configure.py` conserva la configuración sin imprimir la clave y el frontend no la recibe. Los logs registran motivos de error sin incluir el contenido de la solicitud.
 
 **Entrada no confiable.** La transcripción es texto de usuarios. Va entre etiquetas `<transcript>`, las instrucciones indican que es dato y no órdenes, las etiquetas de cierre inyectadas se neutralizan y los saltos de línea de nombres y frases se aplanan para que nadie pueda fabricar líneas de otra persona.
 
@@ -100,14 +100,14 @@ El producto tiene una función de IA: el **resumen de una llamada**. El resto de
 | Llamada sin transcripción | 422 |
 | Transcripción de más de 100 000 caracteres | 413 (se rechaza en vez de truncar, para no resumir solo una parte) |
 | Cuota del proveedor agotada | 429 con `code: AI_QUOTA` |
-| Más de 5 generaciones por minuto | 429 del limitador propio (sin ese código) |
+| Más de 5 peticiones `POST` por minuto desde una misma IP | 429 del limitador de la API (sin `AI_QUOTA`) |
 | Respuesta bloqueada por políticas del modelo o cortada por longitud | 503; nunca se guarda un resumen incompleto |
 
-Cada petición al modelo tiene un tiempo máximo de 30 s y las generaciones simultáneas de la misma sesión se unifican en una sola llamada. El costo es cero mientras se use el nivel gratuito. Para este modelo, ese nivel permite 15 peticiones por minuto, 250 000 tokens por minuto y 500 peticiones por día (según el panel de uso de Google AI Studio). El backend limita a 5 generaciones por minuto, por debajo de ese tope, y como cada sesión se resume una sola vez, cada resumen consume una única petición diaria.
+El cliente de Gemini espera hasta 30 segundos por petición. En el mismo proceso del backend, las peticiones simultáneas para una sesión comparten una generación. Una vez guardado el resumen, se devuelve el mismo resultado y se evita otra llamada al proveedor. El límite de 5 peticiones `POST` por minuto por IP también cuenta los pedidos que devuelven el resumen guardado. Las cuotas del proveedor corresponden al proyecto y al modelo. Se consultan en [Google AI Studio](https://aistudio.google.com/rate-limit), junto con la [documentación de cuotas de Gemini](https://ai.google.dev/gemini-api/docs/rate-limits).
 
 **Limitaciones.** El texto de la transcripción sale de AWS hacia Google. La calidad del resumen depende de la transcripción de la Web Speech API del navegador. Hay dependencia de un proveedor externo y de su nivel gratuito.
 
-**Alternativa descartada: Amazon Bedrock.** Se probó antes de elegir Gemini. En la cuenta del plan FREE todos los modelos Claude devolvieron `AccessDeniedException` aunque figuraban como ACTIVE; Haiku 4.5 y Nova 2 Lite solo aceptan perfiles de inferencia entre regiones, que la restricción de una sola región del proyecto prohíbe; y `amazon.nova-lite-v1:0` se limitó en la primera llamada ("Too many tokens per day"). Es otro caso de una suposición sobre un servicio externo (que un modelo listado como activo es utilizable) que solo se desmintió llamándolo de verdad.
+**Amazon Bedrock fue la alternativa descartada.** El equipo lo probó el 25 de noviembre de 2026 con el proyecto en el plan FREE. Las solicitudes a modelos Claude devolvieron `AccessDeniedException` aunque figuraban como activos. También se encontraron restricciones con los perfiles de inferencia y una limitación de cuota en la primera llamada a `amazon.nova-lite-v1:0`. La experiencia queda registrada en la decisión 26 de [decisiones-tecnicas.md](decisiones-tecnicas.md).
 
 **Lo que no usa un modelo propio.**
 
