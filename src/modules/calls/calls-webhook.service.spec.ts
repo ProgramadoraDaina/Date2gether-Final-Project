@@ -333,6 +333,7 @@ describe('CallsWebhookService: materialización en room_finished', () => {
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(tx.update).toHaveBeenCalledWith(callSessions);
     expect(tx.updateSet).toHaveBeenCalledWith(
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
       expect.objectContaining({ materializedAt: expect.any(Date), endedAt: expect.any(Date) }),
     );
     expect(tx.insert).toHaveBeenCalledWith(callSessionParticipants);
@@ -831,7 +832,7 @@ describe('CallsWebhookService: expulsión', () => {
     const events = new RoomEventsService();
     const remove = vi
       .spyOn(RoomServiceClient.prototype, 'removeParticipant')
-      .mockResolvedValue(undefined as never);
+      .mockResolvedValue(undefined);
     new CallsWebhookService(
       new ConfigService(config),
       createDbMock() as unknown as DrizzleDb,

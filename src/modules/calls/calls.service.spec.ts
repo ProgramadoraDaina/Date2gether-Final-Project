@@ -43,7 +43,7 @@ function createDbMock() {
   const insertValues = vi
     .fn<(values: { roomId: string; userId: string }) => Promise<void>>()
     .mockResolvedValue(undefined);
-  const historyInsert = vi.fn().mockReturnValue({ values: insertValues });
+  const historyInsert = vi.fn<() => unknown>().mockReturnValue({ values: insertValues });
   // La correlación de identidad usa un upsert: insert().values().onConflictDoUpdate().
   const identityOnConflictDoUpdate = vi
     .fn<(config: unknown) => Promise<void>>()
@@ -51,7 +51,7 @@ function createDbMock() {
   const identityValues = vi
     .fn()
     .mockReturnValue({ onConflictDoUpdate: identityOnConflictDoUpdate });
-  const identityInsert = vi.fn().mockReturnValue({ values: identityValues });
+  const identityInsert = vi.fn<() => unknown>().mockReturnValue({ values: identityValues });
   // Un solo db.insert(table) real: distingue por la tabla recibida, como hace Drizzle.
   const insert = vi.fn((table: unknown) =>
     table === callParticipantIdentities ? identityInsert() : historyInsert(),
@@ -262,7 +262,6 @@ describe('CallsService: LiveKit', () => {
     );
     expect(createRoom).not.toHaveBeenCalled();
   });
-
 
   it('informa si falta configuración sin contactar al servicio', async () => {
     service = new CallsService(

@@ -196,6 +196,8 @@ Desactivar la espera admite las solicitudes pendientes cuando los ingresos está
 
 Aplicar la migración versionada con `pnpm db:migrate` antes de desplegar este cambio. Las rutas de admisión están en [docs/arquitectura.md](docs/arquitectura.md#4-api-rest-y-socketio).
 
+La documentación interactiva de la API (Swagger UI) está en `http://localhost:3001/docs` (`/api/docs` detrás de Caddy); en producción requiere `SWAGGER_ENABLED=true`.
+
 ## AWS y llamadas
 
 Audio y video utilizan **LiveKit autohospedado**. Se reemplaza la integración anterior de Chime porque no está admitida en el plan FREE del nuevo AWS experience. El plan gratuito de LiveKit Cloud tampoco es necesario para este despliegue: se utiliza su servidor abierto en EC2, con consumo de los créditos de infraestructura AWS.

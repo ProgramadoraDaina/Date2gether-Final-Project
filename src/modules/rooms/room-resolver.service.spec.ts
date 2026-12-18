@@ -53,7 +53,6 @@ describe('RoomResolverService', () => {
         new NotFoundException('No existe una sala con el código "codigo-reciclado"'),
       );
     });
-
   });
 
   describe('lockJoinable', () => {
@@ -69,7 +68,6 @@ describe('RoomResolverService', () => {
       expect(result).toBe(room);
       expect(selectChain.for).toHaveBeenCalledWith('update');
     });
-
   });
 
   describe('assertBound', () => {
@@ -161,6 +159,7 @@ describe('RoomResolverService', () => {
 
       expect(db.update).toHaveBeenCalled();
       expect(updateChain.set).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.objectContaining({ lastEnteredAt: expect.anything() }),
       );
     });
@@ -175,6 +174,7 @@ describe('RoomResolverService', () => {
 
       expect(db.update).not.toHaveBeenCalled();
       expect(updateChain.set).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.objectContaining({ lastEnteredAt: expect.anything() }),
       );
     });
@@ -190,6 +190,7 @@ describe('RoomResolverService', () => {
       await resolver.retireExpired(tx);
 
       expect(updateChain.set).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.objectContaining({ retiredAt: expect.anything() }),
       );
       expect(updateChain.where).toHaveBeenCalled();

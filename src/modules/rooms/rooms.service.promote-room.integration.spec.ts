@@ -2,13 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import {
-  roomAdmissionRequests,
-  roomMembers,
-  rooms,
-  users,
-  type NewUser,
-} from '../../db/schema';
+import { roomAdmissionRequests, roomMembers, rooms, users, type NewUser } from '../../db/schema';
 import { connectTestDb } from '../../test-support/test-database';
 import { RoomEventsService } from './room-events.service';
 import { RoomResolverService } from './room-resolver.service';
@@ -35,7 +29,10 @@ describe('RoomsService.promoteToPermanent (real Postgres)', () => {
   const service = () =>
     new RoomsService(ctx.db, new RoomEventsService(), new RoomResolverService(ctx.db));
 
-  async function seed(role: 'administrador' | 'colaborador' | 'participante', opts: { stale?: boolean } = {}) {
+  async function seed(
+    role: 'administrador' | 'colaborador' | 'participante',
+    opts: { stale?: boolean } = {},
+  ) {
     const [user] = await ctx.db
       .insert(users)
       .values({

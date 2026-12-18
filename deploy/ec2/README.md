@@ -64,6 +64,10 @@ sudo docker compose -f deploy/ec2/compose.yaml up -d --force-recreate backend
 
 `read -s` evita que la clave quede en pantalla o en el historial de la terminal. Sin la clave la aplicación funciona igual y el resumen responde 503.
 
+### Documentación de la API (Swagger)
+
+`configure.py` escribe `SWAGGER_ENABLED=true` y `SWAGGER_SERVER_URL=/api` en `runtime.env`, así que Swagger UI queda disponible en `https://app.<dominio>/api/docs`. Para ocultarlo, ejecutar `configure.py` con `SWAGGER_ENABLED=false` en el entorno (o editar `runtime.env`) y recrear el backend. Un valor ya presente en `runtime.env` se conserva en las siguientes ejecuciones.
+
 ### Recuperación de contraseña por email (opcional)
 
 Para habilitar el envío, configurá `SMTP_USER`, `SMTP_PASS` y `APP_URL` en `deploy/ec2/runtime/runtime.env`. Usá la URL pública completa del frontend (`ApplicationUrl`) como `APP_URL`. El servidor predeterminado es `smtp.gmail.com:465`. Para usar otro proveedor, configurá `SMTP_HOST` y `SMTP_PORT`. También podés definir `MAIL_FROM`.

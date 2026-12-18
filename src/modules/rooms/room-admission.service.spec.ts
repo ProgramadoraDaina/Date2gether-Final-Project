@@ -101,7 +101,6 @@ describe('RoomAdmissionService', () => {
 
       await expect(service.request('codigo-reciclado', 'Ana')).rejects.toThrow(NotFoundException);
     });
-
   });
 
   describe('list (Category B: raw query -> resolver.resolveJoinable)', () => {
@@ -278,6 +277,7 @@ describe('RoomAdmissionService', () => {
       });
 
       expect(updateChain.set).toHaveBeenCalledWith(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
         expect.not.objectContaining({ isPermanent: expect.anything() }),
       );
     });

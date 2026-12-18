@@ -67,7 +67,9 @@ export class GeminiTextGenerator implements AiTextGenerator {
     }
     if (text && finishReason !== FinishReason.STOP) {
       // MAX_TOKENS (or any other non-STOP end) means the text is incomplete: never store it.
-      this.logger.warn(`Gemini returned an incomplete response (${finishReason ?? 'no finish reason'})`);
+      this.logger.warn(
+        `Gemini returned an incomplete response (${finishReason ?? 'no finish reason'})`,
+      );
       throw new AiGenerationError('unavailable');
     }
     if (!text) {

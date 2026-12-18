@@ -130,6 +130,7 @@ describe('ChatGateway', () => {
   describe('roomDeleted (evento del bridge RoomEventsService)', () => {
     it('avisa a la sala y corta los sockets conectados', () => {
       const { roomEvents, serverTo, serverEmit, serverIn, disconnectSockets } = createGateway();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
       const onRoomDeleted = vi.mocked(roomEvents.onRoomDeleted);
       expect(onRoomDeleted).toHaveBeenCalledTimes(1);
       const listener = onRoomDeleted.mock.calls[0][0];
@@ -146,6 +147,7 @@ describe('ChatGateway', () => {
   describe('roomPromoted (evento del bridge RoomEventsService)', () => {
     it('avisa a la sala sin desconectar a nadie', () => {
       const { roomEvents, serverTo, serverEmit, disconnectSockets } = createGateway();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
       const onRoomPromoted = vi.mocked(roomEvents.onRoomPromoted);
       expect(onRoomPromoted).toHaveBeenCalledTimes(1);
       const listener = onRoomPromoted.mock.calls[0][0];
@@ -161,6 +163,7 @@ describe('ChatGateway', () => {
   describe('roomNotesChanged (evento del bridge RoomEventsService)', () => {
     it('reenvía la nota guardada a toda la sala', () => {
       const { roomEvents, serverTo, serverEmit } = createGateway();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
       const listener = vi.mocked(roomEvents.onRoomNotesChanged).mock.calls[0][0];
       const note = { content: 'Llevar hielo', revision: 5, updatedAt: '2026-11-26T20:00:00.000Z' };
 
@@ -570,7 +573,13 @@ describe('ChatGateway', () => {
     async function withGuest(role: 'administrador' | 'participante') {
       const setup = await joinedAdmin(role);
       const guest = createSocket(
-        { kind: 'room-participant', roomId: 'room-1', sub: 'guest-sub', roomCode: 'abc-defg-hij', name: 'Beto' },
+        {
+          kind: 'room-participant',
+          roomId: 'room-1',
+          sub: 'guest-sub',
+          roomCode: 'abc-defg-hij',
+          name: 'Beto',
+        },
         'socket-2',
       );
       await setup.gateway.handleJoinRoom(guest as never, { code: 'abc-defg-hij' });
@@ -580,8 +589,16 @@ describe('ChatGateway', () => {
     }
 
     it('el admin expulsa a alguien: se le revoca el pase, se le avisa, se corta su socket y sale de la llamada', async () => {
-      const { gateway, client, serverTo, serverEmit, serverIn, disconnectSockets, access, roomEvents } =
-        await withGuest('administrador');
+      const {
+        gateway,
+        client,
+        serverTo,
+        serverEmit,
+        serverIn,
+        disconnectSockets,
+        access,
+        roomEvents,
+      } = await withGuest('administrador');
 
       await gateway.handleKickParticipant(client as never, { participantId: 'guest-sub' });
 
@@ -590,6 +607,7 @@ describe('ChatGateway', () => {
       expect(serverEmit).toHaveBeenCalledWith('kicked');
       expect(serverIn).toHaveBeenCalledWith('socket-2');
       expect(disconnectSockets).toHaveBeenCalledWith(true);
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
       expect(roomEvents.emitParticipantKicked).toHaveBeenCalledWith({
         roomCode: 'abc-defg-hij',
         participantId: 'guest-sub',
@@ -611,6 +629,7 @@ describe('ChatGateway', () => {
       await gateway.handleKickParticipant(client as never, { participantId: admin.sub });
       expect(client.emit).toHaveBeenCalledWith('error', { message: 'No podés expulsarte a vos' });
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- method is only referenced for mock/metadata lookup, never invoked
       vi.mocked(roomsService.isRoomOwner).mockResolvedValue(true);
       const owner = createSocket({ ...admin, sub: 'owner-sub', userId: 'owner-id' }, 'socket-3');
       await gateway.handleJoinRoom(owner as never, { code: 'abc-defg-hij' });
@@ -788,6 +807,7 @@ describe('ChatGateway', () => {
           currentIndex: 0,
           isPlaying: true,
           // Playback keeps running on the real clock between calls.
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed any
           positionSeconds: expect.closeTo(12, 1),
         }),
       );

@@ -39,7 +39,11 @@ async function postTimes(url: string, times: number): Promise<number[]> {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'ana@example.com', password: 'Password123', refreshToken: 'r' }),
+      body: JSON.stringify({
+        email: 'ana@example.com',
+        password: 'Password123',
+        refreshToken: 'r',
+      }),
     });
     statuses.push(res.status);
   }
