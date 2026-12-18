@@ -13,20 +13,21 @@ flowchart LR
   end
 
   subgraph EC2["Instancia AWS EC2 (docker compose, red host)"]
-    CADDY["Caddy (livekit/caddyl4)<br/>HTTPS 443 + TURN/TLS"]
+    CADDY["Caddy (livekit/caddyl4)<br/>443 TCP, HTTPS / WSS / TURN-TLS"]
     FE["Next.js<br/>:3002"]
     API["NestJS API<br/>REST + Socket.io (/rooms)<br/>:3001"]
-    LK["LiveKit server (SFU)<br/>:7880 / 7881 / 7882 UDP"]
+    LK["LiveKit (SFU)<br/>7881 TCP, 7882 UDP y 3478 UDP públicos"]
     PG[("PostgreSQL 16<br/>127.0.0.1:5432")]
   end
 
   UI -- "HTTPS /" --> CADDY
   UI -- "HTTPS /api/* (REST)" --> CADDY
   UI -- "WSS /api/socket.io (chat y presencia)" --> CADDY
-  LKC -- "WSS + media (SRTP/UDP/TURN)" --> CADDY
+  LKC -- "WSS o TURN/TLS por 443 TCP" --> CADDY
+  LKC -- "WebRTC por 7882 UDP o 7881 TCP y TURN por 3478 UDP" --> LK
   CADDY -- "/" --> FE
   CADDY -- "/api/* (se quita el prefijo)" --> API
-  CADDY -- "media.* / turn.*" --> LK
+  CADDY -- "media.* por 7880 TCP y turn.* por 5349 TCP internos" --> LK
   API -- "Drizzle ORM (postgres.js)" --> PG
   API -- "livekit-server-sdk: crea sala y firma tokens" --> LK
   LK -- "webhooks firmados (POST /calls/livekit/webhook)" --> API
@@ -35,11 +36,11 @@ flowchart LR
 
 Puntos clave, verificables en `deploy/ec2/compose.yaml` y `deploy/ec2/configure.py`:
 
-- En producción todo corre en **una sola instancia EC2** con Docker Compose y `network_mode: host`. Caddy es el único punto de entrada público (puertos 80, 443, 7881 TCP; 3478 y 7882 UDP).
-- Caddy enruta `/api/*` al backend (quitando el prefijo `/api`) y el resto al frontend, de modo que el navegador usa **un solo origen HTTPS** y se evitan problemas de contenido mixto y CORS.
-- PostgreSQL escucha solo en `127.0.0.1`; ni la API, ni LiveKit interno ni la base están abiertos en el Security Group.
+- Los servicios corren en una sola instancia EC2 con Docker Compose y `network_mode: host`. El Security Group permite 80/TCP para ACME y 443/TCP para HTTPS, WSS y TURN/TLS por Caddy. LiveKit recibe directamente WebRTC por 7882/UDP, su alternativa por 7881/TCP y TURN por 3478/UDP.
+- Caddy publica el frontend y la API bajo el mismo origen `app.*`. Quita el prefijo `/api` al enviar las solicitudes al backend. Los subdominios `media.*` y `turn.*` se usan para la señalización y TURN/TLS de LiveKit.
+- PostgreSQL escucha en `127.0.0.1`. El Security Group mantiene privados los puertos de la API, el frontend, la base y los destinos internos de LiveKit que usa Caddy.
 - El audio y el video **no pasan por el backend**: el navegador se conecta directamente a LiveKit con un token de corta duración que emite el backend.
-- Los subtítulos se reconocen en el navegador de cada persona (Web Speech API); el backend solo guarda las frases finales en `transcript_lines`. La única llamada a un modelo de IA desde el servidor es el resumen de una llamada, que envía la transcripción guardada a la API de Gemini (`src/modules/ai-summary/`); la clave `GEMINI_API_KEY` solo existe en el entorno del backend.
+- La Web Speech API del navegador reconoce el habla y el backend guarda las frases finales en `transcript_lines`. Al generar un resumen, el backend envía el texto guardado a Gemini. El navegador solo recibe el resultado a través de la API de Date2gether. La configuración del servidor se describe en [uso-de-ia.md](uso-de-ia.md#funcionalidad-de-ia-en-el-producto).
 
 ## 2. Recorrido de una petición (navegador a base de datos y vuelta)
 
@@ -52,41 +53,48 @@ sequenceDiagram
   participant C as Caddy
   participant M as Middleware global NestJS
   participant G as Guards
+  participant V as ValidationPipe y controlador
   participant S as Servicio (AdminService)
   participant D as PostgreSQL
 
   B->>C: PATCH /api/admin/users/:id/role + Authorization Bearer accessToken
   C->>M: PATCH /admin/users/:id/role (prefijo /api removido)
-  Note over M: helmet, CORS, ThrottlerGuard (60 req/min por IP, solo HTTP), ValidationPipe (whitelist + forbidNonWhitelisted)
-  M->>G: JwtAuthGuard
+  Note over M: Helmet y CORS
+  M->>G: HttpOnlyThrottlerGuard global (60 req/min por IP)
+  G->>G: JwtAuthGuard
   Note over G: Verifica la firma y vigencia del JWT de acceso (15 min). Rechaza los pases de sala (claim kind). Responde 401 si falla.
   G->>G: RolesGuard con @Roles('admin')
   G->>D: SELECT role FROM users WHERE id = sub
   D-->>G: role
   Note over G: Cuenta inexistente: 401. Rol no permitido: 403. El rol se lee de la base en cada request, no del JWT.
-  G->>S: Controller invoca el servicio con el DTO ya validado
+  G->>V: Ejecuta ValidationPipe tras autorizar la petición
+  Note over V: whitelist, forbidNonWhitelisted y transform
+  V->>S: Controlador invoca el servicio con el DTO validado
   S->>D: UPDATE users SET role = ...
   D-->>S: fila actualizada
   S-->>B: 200 JSON (por Caddy)
-  Note over B: Si el access token vencio (401), el cliente usa el refresh token en POST /auth/refresh y reintenta.
+  Note over B: Si el access token venció (401), el cliente usa el refresh token en POST /auth/refresh y reintenta.
 ```
 
 ### Dónde se comprueba la identidad y los permisos
 
-Hay **tres tipos de credencial** y **cuatro mecanismos de autorización**; cada uno resuelve una pregunta distinta.
+Las credenciales se usan para sesiones de cuenta, ingreso a salas, conexión a los medios y recuperación de contraseña.
 
 | Credencial | Qué es | Vigencia | Quién la verifica |
 | --- | --- | --- | --- |
 | JWT de acceso de cuenta | `{ sub, email }` firmado con `JWT_ACCESS_SECRET` | 15 min (configurable con `JWT_ACCESS_EXPIRES_IN`) | `JwtAuthGuard` |
-| Refresh token | JWT con `jti`; en la base solo se guarda su hash bcrypt (`refresh_tokens.token_hash`) | 7 días; se rota en cada uso y su reutilización revoca todas las sesiones de la cuenta | `AuthService.refresh` |
+| Refresh token | JWT con `jti`; en la base solo se guarda su hash bcrypt (`refresh_tokens.token_hash`) | 7 días por defecto. Se rota en cada uso. Reutilizar uno revocado invalida los *refresh tokens* de la cuenta | `AuthService.refresh` |
 | Pase de sala | JWT con `kind: 'room-participant'`, id aleatorio, sala y nombre; `userId` solo si el acceso fue con cuenta | 24 h | `RoomAccessGuard` (HTTP) y `WsJwtAuthGuard` (WebSocket) |
+| Ticket de espera | JWT ligado a la solicitud de ingreso y a la sala | 24 h en salas temporales, 365 días en permanentes | `RoomAccessService.verifyAdmissionTicket` |
+| Token de LiveKit | JWT que autoriza la conexión a una sala de medios | 15 min para iniciar la conexión | LiveKit |
+| Enlace de recuperación | JWT firmado con un secreto ligado al hash actual de la contraseña | 30 min | `PasswordResetService` |
 
 | Mecanismo | Pregunta que responde | Dónde se aplica |
 | --- | --- | --- |
 | `JwtAuthGuard` | ¿Hay una cuenta con sesión válida? | Controladores de cuenta, creación y administración de salas, historial, `/admin/*` |
 | `RolesGuard` + `@Roles('admin')` | ¿La cuenta tiene el **rol global** requerido (`user` o `admin`)? Lee `users.role` de la base. | `AdminController` (todo el controlador) |
 | `RoomRolesGuard` + `@RoomRoles(...)` | ¿La cuenta tiene el **rol por sala** requerido (`administrador`, `colaborador`, `participante`) en la sala del parámetro `:code`? | Administración de miembros, nombre, admisión, agenda y emojis de una sala |
-| `RoomAccessGuard` / `WsJwtAuthGuard` | ¿El pase de sala es válido y pertenece a **esa** sala (se compara por `roomId`, no solo por código, porque los códigos se reciclan)? | Llamadas, transcripciones, GIFs, búsqueda de música, notas y todos los eventos de Socket.io |
+| `RoomAccessGuard` / `WsJwtAuthGuard` | ¿El pase de sala es válido y pertenece a **esa** sala (se compara por `roomId`, no solo por código, porque los códigos se reciclan)? | Llamadas, transcripciones en sala, GIFs, búsqueda de música, notas y eventos de Socket.io protegidos |
 
 Notas verificables en el código:
 
@@ -98,14 +106,14 @@ Notas verificables en el código:
 
 ### Flujo de una llamada
 
-1. La persona confirma su nombre y obtiene un pase de sala (`POST /rooms/:code/access`), que dura 24 h.
-2. El navegador pide `POST /calls/:roomCode` con el pase. `RoomAccessGuard` lo valida; `CallsService` crea la sala en LiveKit (idempotente, con `maxParticipants`) y firma un token de LiveKit de 15 min.
+1. La persona confirma su nombre en `POST /rooms/:code/access`. Si la sala requiere espera, recibe un ticket y obtiene el pase de sala al ser admitida. El pase dura 24 h.
+2. El navegador pide `POST /calls/:roomCode` con el pase. `RoomAccessGuard` lo valida y `CallsService` prepara la sala en LiveKit con el cupo configurado. Para un participante sin rol de administrador, también comprueba que haya un administrador conectado en la llamada principal o en una mini sala del grupo. Si se cumplen las condiciones, emite un token de LiveKit de 15 min.
 3. El navegador se conecta a LiveKit con `livekit-client`. El cupo lo aplica LiveKit al conectar.
 4. LiveKit notifica al backend con webhooks firmados; el backend los guarda en `call_events` y, al cerrar la sala, materializa el resumen en `call_sessions` y `call_session_participants` (línea de tiempo de participación).
 
 ## 3. Modelo de datos
 
-Derivado de `src/db/schema.ts` (Drizzle ORM). Se omiten columnas menores (colores, parámetros de stickers, constraints). Las migraciones versionadas están en `drizzle/`.
+El diagrama muestra las tablas y las relaciones principales de `src/db/schema.ts` (Drizzle ORM). Las columnas y restricciones completas se definen en el esquema y en las migraciones de `drizzle/`.
 
 ```mermaid
 erDiagram
@@ -159,6 +167,13 @@ erDiagram
     uuid room_id PK, FK
     text content
     int revision
+  }
+  room_links {
+    uuid id PK
+    uuid room_id FK
+    varchar url
+    varchar title
+    timestamp created_at
   }
   room_playlists {
     uuid room_id PK, FK
@@ -231,6 +246,26 @@ erDiagram
     int total_seconds
     jsonb track_intervals
   }
+  call_breakout_rooms {
+    uuid id PK
+    uuid room_id FK
+    varchar livekit_room_name
+    varchar parent_livekit_room_sid
+    varchar label
+    varchar join_policy
+    varchar leave_policy
+    timestamp auto_close_at
+    timestamp closed_at
+  }
+  call_breakout_occupants {
+    uuid id PK
+    uuid breakout_room_id FK
+    uuid user_id FK
+    varchar source_identity
+    varchar livekit_identity UK
+    timestamp assigned_at
+    timestamp returned_at
+  }
   call_summaries {
     uuid session_id PK, FK "un resumen por sesion"
     text summary
@@ -253,6 +288,7 @@ erDiagram
   rooms ||--o{ room_members : "tiene"
   rooms ||--o{ messages : "contiene"
   rooms ||--o| room_notes : "tiene"
+  rooms ||--o{ room_links : "guarda"
   rooms ||--o| room_playlists : "tiene"
   rooms ||--o{ room_admission_requests : "recibe"
   users |o--o{ room_admission_requests : "solicita"
@@ -267,13 +303,16 @@ erDiagram
   rooms |o--o{ call_sessions : "origina"
   call_sessions ||--o{ call_session_participants : "resume"
   users |o--o{ call_session_participants : "se asocia"
+  rooms ||--o{ call_breakout_rooms : "abre"
+  call_breakout_rooms ||--o{ call_breakout_occupants : "asigna"
+  users |o--o{ call_breakout_occupants : "se asocia"
   call_sessions ||--o| call_summaries : "tiene"
   users |o--o{ call_summaries : "genera"
 ```
 
 Observaciones sobre el modelo:
 
-- Las tablas que cuelgan de `rooms` usan `ON DELETE CASCADE`, por lo que `DELETE FROM rooms` limpia miembros, mensajes, notas, solicitudes, agenda, playlist, emojis, historial, transcripciones e identidades de llamada (decisión 23).
+- Borrar una sala elimina por cascada sus miembros, mensajes, notas, enlaces, solicitudes, franjas de agenda, playlist, emojis, historial anterior, transcripciones e identidades de llamada. También elimina sus mini salas y asignaciones. La relación con las sesiones de llamada usa `ON DELETE SET NULL`.
 - `room_members.is_owner` marca al creador de la sala. Un índice único parcial permite un solo propietario por sala y una restricción `CHECK` exige que el propietario tenga rol `administrador`. `hidden_from_my_rooms` es una preferencia por cuenta y sala: oculta la sala en la lista "Mis salas" sin quitar el rol ni la sala.
 - La retención del historial es de 90 días (`call-history-retention.ts`). Las filas de `call_history` y los mensajes de salas permanentes más antiguos pasan a una vista de **archivo**. Cada cuenta puede vaciar su archivo de llamadas (`users.call_history_deleted_before`), y el administrador de una sala permanente puede vaciar el archivo de la sala (`rooms.history_deleted_before` y `history_cleanup_pending`): un proceso en segundo plano del backend purga por lotes cada 2 segundos y marca `call_sessions.history_purged_at`.
 - `call_sessions.room_id` es `ON DELETE SET NULL` y `call_events` **no tiene claves foráneas** a propósito: son un registro histórico que sobrevive al borrado de salas y cuentas. `call_events` se relaciona con `call_sessions` solo de forma lógica, por `livekit_room_sid`.
@@ -290,15 +329,17 @@ Todas las rutas están bajo `/api` en producción (Caddy quita el prefijo) y sin
 | Método | Ruta | Autenticación | Rol requerido | Notas |
 | --- | --- | --- | --- | --- |
 | GET | `/health` | Público | - | Comprobación del proceso |
-| POST | `/auth/register` | Público | - | Crea la cuenta (rol global `user`) |
-| POST | `/auth/login` | Público | - | Devuelve `accessToken` y `refreshToken` |
-| POST | `/auth/refresh` | Refresh token en el cuerpo | - | Rota el refresh token; su reutilización cierra todas las sesiones |
+| POST | `/auth/register` | Público | - | Crea la cuenta con rol global `user`. Límite de 10 pedidos por minuto por IP por defecto. |
+| POST | `/auth/login` | Público | - | Devuelve `accessToken` y `refreshToken`. Límite de 10 pedidos por minuto por IP por defecto. |
+| POST | `/auth/refresh` | Refresh token en el cuerpo | - | Rota el refresh token. Reutilizar un token revocado invalida los *refresh tokens* de la cuenta. |
 | POST | `/auth/logout` | Refresh token en el cuerpo | - | Idempotente |
-| POST | `/auth/forgot-password` | Público | - | `{ email }`; responde siempre el mismo mensaje y manda el link si la cuenta existe; 5 por minuto; 503 sin SMTP configurado |
-| POST | `/auth/reset-password` | Token del link en el cuerpo | - | `{ token, password }`; 400 si el link venció o ya se usó; revoca los refresh tokens; 10 por minuto |
+| POST | `/auth/forgot-password` | Público | - | Recibe `{ email }`. La respuesta exitosa es genérica. Límite de 5 pedidos por minuto por IP. Devuelve 503 si falta SMTP o falla el envío. |
+| POST | `/auth/reset-password` | Token del link en el cuerpo | - | Recibe `{ token, password }`. Devuelve 400 si el enlace venció o ya se usó. Revoca los *refresh tokens*. Límite de 10 pedidos por minuto por IP. |
 | GET | `/auth/me` | Cuenta | - | Incluye el rol global (`user` o `admin`) |
 | PATCH | `/auth/me/color` | Cuenta | - | Color del nombre |
 | PATCH | `/auth/me/avatar` | Cuenta | - | Avatar |
+
+El valor de `AUTH_THROTTLE_LIMIT` se aplica por separado a `/auth/login` y `/auth/register`.
 
 ### Administración global
 
@@ -360,7 +401,7 @@ Con ingreso directo, `POST /rooms/:code/access` devuelve `{ token, participant }
 
 | Método | Ruta | Autenticación | Rol requerido | Notas |
 | --- | --- | --- | --- | --- |
-| POST | `/calls/:roomCode` | Pase | - | Devuelve `{ url, token, roomName, participantLimit }`; token de LiveKit de 15 min |
+| POST | `/calls/:roomCode` | Pase | - | Devuelve `{ url, token, roomName, participantLimit }`. El token dura 15 min. Para un participante sin rol de administrador responde 403 si falta un administrador conectado al grupo de la llamada. |
 | POST | `/calls/:roomCode/track-state` | Pase | - | Informa el estado de cámara y micrófono (204) |
 | POST | `/calls/livekit/webhook` | Firma HMAC de LiveKit | - | Sin límite de peticiones; responde 200 si la firma es válida |
 | GET | `/calls/history` | Cuenta | - | Historial de llamadas de la cuenta, paginado: `view=recent` (últimos 90 días) o `archive`, `roomId` y cursor `before`; devuelve `hasArchived` |
@@ -371,7 +412,7 @@ Con ingreso directo, `POST /rooms/:code/access` devuelve `{ token, participant }
 | GET | `/calls/sessions/:sessionId/timeline` | Cuenta | Haber participado (404 si no) | Línea de tiempo de participación |
 | GET | `/calls/sessions/:sessionId/transcript` | Cuenta | Haber participado (404 si no) | Acta de esa sesión |
 | GET | `/calls/sessions/:sessionId/summary` | Cuenta | Haber participado (404 si no) | Resumen guardado: `{ summary }` (`null` si aún no existe) |
-| POST | `/calls/sessions/:sessionId/summary` | Cuenta | Haber participado (404 si no); 5 por minuto | Cuerpo opcional `{ language }` con `es` o `en` (por defecto `es`). Devuelve el resumen guardado o lo genera con Gemini. Errores: 422 (sin transcripción), 413 (más de 100 000 caracteres), 429 con `code: AI_QUOTA` (cuota del proveedor), 503 (sin clave o servicio caído) |
+| POST | `/calls/sessions/:sessionId/summary` | Cuenta | Haber participado (404 si no) | Límite de 5 peticiones por minuto por IP. Cuerpo opcional `{ language }` con `es` o `en` (por defecto `es`). Devuelve el resumen guardado o lo genera con Gemini. Errores: 422 (sin transcripción), 413 (más de 100 000 caracteres), 429 con `code: AI_QUOTA` (cuota del proveedor), 503 (sin clave o servicio caído) |
 | GET | `/calls/sessions/by-sid/:livekitRoomSid` | Cuenta | Haber participado (404 si no) | Devuelve `{ id }` de la sesión |
 | POST | `/transcripts/:roomCode` | Pase | - | `{ callSid, content }`; el nombre sale del pase |
 | GET | `/transcripts/:roomCode?callSid=` | Pase | - | Acta de esa llamada en orden |
@@ -396,9 +437,18 @@ Todas usan el pase de sala (`RoomAccessGuard`); el rol por sala se valida en `Br
 
 ### Socket.io
 
-Eventos agregados: `kickParticipant` `{ participantId }` (solo administradores; el servidor revoca el pase, emite `kicked` a esa persona y corta su socket) y `roomNotesChanged` `{ content, revision, updatedAt }` (el servidor lo emite a la sala después de guardar las notas compartidas).
+El namespace es `/rooms`. El cliente envía `auth: { token }` con el pase de sala y se une con `joinRoom` y `{ code }`. La presencia usa la identidad del pase e incluye `{ participantId, userName, userId? }`. La ruta de transporte es `/socket.io` en local y `/api/socket.io` en EC2.
 
-El namespace es `/rooms` y el cliente envía `auth: { token }` con el pase de sala (`WsJwtAuthGuard`). `joinRoom` recibe `{ code }`; el nombre, el identificador y la cuenta se obtienen del pase verificado. `sendMessage` recibe `{ content }` y `leaveRoom` no requiere payload. El servidor emite `roomHistory` (la página más reciente del chat; el resto se pide por REST), `roomUsers`, `userJoined`, `userLeft`, `newMessage`, `memberRoleChanged`, `roomEmojisChanged` y `roomDeleted` (al borrarse la sala, tras lo cual desconecta a los sockets de esa sala); la presencia incluye `{ participantId, userName, userId? }`. El gateway (`src/modules/chat/chat.gateway.ts`) también atiende los eventos de avatar, música ambiental sincronizada, bloqueo de medios, foco por nombre y eventos de sala (`startRoomEvent`, `castPollVote`, `closePollEvent`).
+| Función | Eventos que envía el cliente | Eventos que emite el servidor |
+| --- | --- | --- |
+| Chat y presencia | `joinRoom`, `leaveRoom`, `sendMessage` con `{ content, kind? }`, `setAvatar` | `roomHistory`, `roomUsers`, `userJoined`, `userLeft`, `newMessage`, `avatarChanged`, `error` |
+| Sala |  | `memberRoleChanged`, `roomEmojisChanged`, `roomLinksChanged`, `roomPromoted`, `roomDeleted`, `roomNotesChanged` con `{ content, revision, updatedAt }` después de guardar una nota compartida |
+| Moderación | `kickParticipant` con `{ participantId }`, `lowerHand`, `setMediaLock`, `setNameFocus` | `kicked`, `lowerHand`, `mediaLockState`, `nameFocusState` |
+| Música | `musicAddTrack`, `musicRemoveTrack`, `musicJumpToTrack`, `musicNext`, `musicPrevious`, `musicPlay`, `musicPause`, `musicSeek`, `musicSetMode`, `musicSetVolume`, `musicTrackEnded` | `musicState` |
+| Encuestas y ruleta | `startRoomEvent`, `castPollVote`, `closePollEvent` | `eventStarted`, `eventState` |
+| Mini salas | Los comandos de traslado, regreso y cierre se envían por REST | `breakout:assigned`, `breakout:removal`, `breakout:closing`, `breakout:closed`, `breakout:presence` |
+
+`roomHistory` incluye la página más reciente. El historial anterior se consulta por REST. Cuando un administrador expulsa a un participante, el gateway revoca el pase, envía `kicked` y desconecta sus sockets. Cuando se elimina la sala, emite `roomDeleted` y desconecta sus sockets. El código está en `src/modules/chat/chat.gateway.ts`.
 
 ## 5. Organización del repositorio
 
@@ -409,17 +459,18 @@ El namespace es `/rooms` y el cliente envía `auth: { token }` con el pase de sa
 │   ├── db/                 schema.ts (Drizzle) y DrizzleModule
 │   ├── common/             Utilidades: códigos de sala, guard de throttling solo HTTP
 │   └── modules/
-│       ├── auth/           Cuentas, JWT, refresh tokens, pases de sala, guards
+│       ├── auth/           Cuentas, recuperación, JWT, pases de sala y guards
 │       ├── admin/          Moderación global (usuarios y salas)
 │       ├── rooms/          Salas, miembros, admisión, agenda, RoomRolesGuard
 │       ├── chat/           Gateway Socket.io (chat, presencia, música, eventos)
-│       ├── calls/          Tokens de LiveKit, webhooks, historial, línea de tiempo
+│       ├── calls/          Tokens de LiveKit, webhooks, historial, mini salas
+│       ├── ai-summary/     Resúmenes de transcripciones con Gemini
 │       ├── transcripts/    Actas de subtítulos
 │       ├── room-emojis/    Emojis y sonidos propios de cada sala
 │       └── gifs/, music-search/   Integraciones con servicios externos
 ├── client/                 Frontend Next.js (App Router)
 │   └── src/
-│       ├── app/            Rutas: /, /login, /register, /rooms, /room/[code], /history, /settings, /admin
+│       ├── app/            Rutas principales: /, /login, /register, /rooms, /room/[code], /history, /settings, /admin
 │       ├── features/       Código por funcionalidad: auth, calls, chat, rooms, avatar, translation, theme...
 │       └── lib/            Clientes de API, sockets y sesión
 ├── packages/shared/        Tipos y constantes compartidos entre backend y frontend

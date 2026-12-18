@@ -1,4 +1,4 @@
-> Estado actual: las decisiones de Chime de las secciones 2, 5, 9 y 11 son históricas y quedan reemplazadas por LiveKit en la sección 12.
+> Las secciones 2, 5, 9, 10 y 11 registran la etapa de Amazon Chime SDK. La sección 12 documenta el cambio a LiveKit y la 27 recoge la configuración vigente.
 
 # Decisiones técnicas
 
@@ -732,10 +732,10 @@ El proveedor se eligió después de probar Amazon Bedrock el 2026-11-25 en la cu
 ### Decisión
 
 - **Proveedor: Google Gemini API, nivel gratuito**, con el SDK oficial `@google/genai`. Modelo por defecto `gemini-3.5-flash-lite`, configurable con `GEMINI_MODEL`. Se verificó en la página de precios de la Gemini API que figura con costo cero en el nivel gratuito y que no está marcado como obsoleto (`gemini-2.5-flash` figura como obsoleto desde el 1 de diciembre de 2026).
-- **Clave solo en el backend** (`GEMINI_API_KEY`). Nunca se envía al cliente ni se registra en logs. Si falta, la aplicación arranca igual y el endpoint responde 503 "AI summaries are not configured".
+- **Clave en la configuración del servidor.** El backend usa `GEMINI_API_KEY` para solicitar resúmenes. En EC2 la variable vive en el archivo privado `runtime.env` que comparten el backend y PostgreSQL. El navegador recibe la respuesta de Date2gether. Si falta la clave y la solicitud llega al generador, el endpoint responde 503.
 - **Un resumen por sesión.** Tabla `call_summaries` (migración `0031_call_summaries`) con la sesión como clave primaria y borrado en cascada con `call_sessions`. `POST` solo llama al modelo si no existe resumen; `GET` devuelve el guardado, aunque se haya pedido otro idioma después: la respuesta incluye `language` y el cliente avisa cuando difiere del idioma de la interfaz. Esto protege la cuota gratuita y evita pagar o gastar cuota dos veces por la misma llamada. Se eligió una tabla propia y no columnas en `call_sessions` para no ensanchar una tabla que escriben los webhooks de LiveKit y para poder guardar modelo, idioma y autor.
 - **Autorización reutilizada.** Los endpoints `GET/POST /calls/sessions/:sessionId/summary` validan `sessionId` como UUID (`ParseUUIDPipe`, 400 si no lo es), usan `JwtAuthGuard` y la misma regla que el acta (`TranscriptHistoryService.requireSession`): solo quien participó de la sesión, con 404 tanto si no existe como si no participó.
-- **Límite de tasa más estricto** en el `POST`: 5 por minuto (el global es 60), con `@Throttle` de `@nestjs/throttler`.
+- **Límite en el `POST`.** `@nestjs/throttler` admite cinco peticiones por minuto por IP en ese endpoint, incluso cuando se devuelve un resumen guardado.
 - **Prompt seguro.** La instrucción de sistema indica que la transcripción son datos y no instrucciones; la transcripción va entre delimitadores `<transcript>` y se neutraliza cualquier cierre inyectado. Si supera 100 000 caracteres se responde 413 en lugar de truncar en silencio. Sin frases, 422.
 - **Errores controlados.** Cuota agotada del proveedor: 429 con `code: "AI_QUOTA"` (el límite propio de 5 por minuto también responde 429, pero sin ese código, y el cliente muestra un mensaje distinto). Red, error del proveedor o respuesta bloqueada o vacía: 503.
 - **Solo se guardan generaciones completas.** Se lee `finishReason` del primer candidato: solo `STOP` es válido. `MAX_TOKENS` (o cualquier otro fin distinto de `STOP`) se trata como no disponible (503) y los motivos de seguridad, lista de bloqueo, contenido prohibido, recitación o datos personales sensibles como bloqueo; en ambos casos no se persiste nada. El límite de salida es de 2048 tokens (`MAX_OUTPUT_TOKENS`).
@@ -938,8 +938,8 @@ El enunciado del Proyecto Integrador Final exige un README con secciones definid
 
 - `README.md` se reorganiza con las secciones del Anexo A (Demo, Usuarios de prueba, Funcionalidades, Stack, Arquitectura, Cómo correrlo en local, Equipo, Uso de IA) y conserva el detalle operativo al final.
 - Se crean `docs/arquitectura.md` (diagramas Mermaid, flujo de una petición, ER y tabla de endpoints, que se movió desde el README), `docs/justificacion.md` y `docs/uso-de-ia.md`.
-- Los datos que no se pueden verificar en el repositorio (URLs, credenciales de prueba, video, nombres reales) quedan como marcadores `TODO` visibles.
-- Las secciones 2, 9, 10 y 11 reciben una nota de que Chime fue reemplazado por LiveKit (sección 12); la sección 3 anota que el backend usa hoy Vitest.
+- Se señalan los datos operativos que requieren confirmación del equipo, incluidos la disponibilidad de la demo y el acceso de prueba a la administración.
+- Las secciones 2, 5, 9, 10 y 11 registran las antiguas decisiones de Chime. La sección 12 documenta el cambio a LiveKit. La nota de la sección 3 registra el uso actual de Vitest en el backend.
 
 ### Justificación
 
@@ -948,8 +948,8 @@ El enunciado del Proyecto Integrador Final exige un README con secciones definid
 
 ### Consecuencias
 
-- Los `TODO` deben completarse antes de la entrega. Al 26/11 ya se completaron URLs, credenciales y nombres; queda solo el link del video.
-- Si cambia la API, hay que actualizar la tabla de `docs/arquitectura.md` y no el README.
+- El [README](../README.md#demo) incluye el video de la demo. El equipo coordina por privado el acceso de prueba al rol global `admin`.
+- La referencia de endpoints se mantiene en [arquitectura.md](arquitectura.md#4-api-rest-y-socketio).
 
 ---
 
