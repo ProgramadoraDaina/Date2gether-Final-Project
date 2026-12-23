@@ -63,6 +63,9 @@ export async function fetchYouTubeTitle(input: string): Promise<string> {
 // todos queden dentro de ~1s de diferencia (acordado como tradeoff aceptado).
 const DRIFT_TOLERANCE_SECONDS = 1;
 
+// Estados de YouTube: 0 = terminado, 5 = precargado.
+const SEEK_STARTS_PLAYBACK = [0, 5];
+
 // Reconcilia el player local de YouTube contra el estado compartido de la
 // sala. El player nunca se controla directamente desde los botones de la UI
 // (ver AmbientMusicPlayer): siempre reacciona a `musicState`, igual para el
@@ -94,9 +97,11 @@ export function reconcilePlayerState(
   state: MusicState,
 ): void {
   const track = currentTrack(state);
-  // Lista vacía (nunca se eligió nada, o se sacaron todas las canciones): no
-  // hay nada que cargar ni reproducir.
-  if (!track) return;
+  // Lista vacía: no hay nada que cargar, pero la canción recién sacada puede seguir sonando.
+  if (!track) {
+    if (loadedVideoId) player.pauseVideo();
+    return;
+  }
 
   const target = roomPosition(state);
 
@@ -107,6 +112,11 @@ export function reconcilePlayerState(
   }
 
   if (Math.abs(player.getCurrentTime() - target) > DRIFT_TOLERANCE_SECONDS) {
+    // seekTo hace sonar un video terminado o precargado, aunque la sala esté en pausa.
+    if (!state.isPlaying && SEEK_STARTS_PLAYBACK.includes(player.getPlayerState())) {
+      player.cueVideoById(track.videoId, target);
+      return;
+    }
     player.seekTo(target, true);
   }
   if (state.isPlaying) player.playVideo();

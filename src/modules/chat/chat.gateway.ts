@@ -347,6 +347,7 @@ export class ChatGateway implements OnGatewayDisconnect {
     // en currentIndex 0, pausada, en el segundo 0.
     const now = Date.now();
     const state: MusicState = {
+      ...current,
       tracks: [...(current?.tracks ?? []), { videoId, title }],
       currentIndex: current?.currentIndex ?? 0,
       isPlaying: current?.isPlaying ?? false,
@@ -384,14 +385,16 @@ export class ChatGateway implements OnGatewayDisconnect {
       current.currentIndex > dto.index ? current.currentIndex - 1 : current.currentIndex,
       Math.max(tracks.length - 1, 0),
     );
+    const played = current.played
+      .filter((index) => index !== dto.index)
+      .map((index) => (index > dto.index ? index - 1 : index));
     const state: MusicState = {
+      ...current,
       tracks,
       currentIndex,
       isPlaying: removingCurrent ? false : current.isPlaying,
       positionSeconds: removingCurrent ? 0 : livePosition(current, Date.now()),
-      mode: current.mode,
-      shuffle: current.shuffle,
-      played: [currentIndex],
+      played: played.includes(currentIndex) ? played : [...played, currentIndex],
       updatedAt: Date.now(),
     };
     this.setMusicState(user, state);

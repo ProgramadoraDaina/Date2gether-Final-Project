@@ -28,6 +28,7 @@ declare namespace YT {
     seekTo(seconds: number, allowSeekAhead: boolean): void;
     getCurrentTime(): number;
     getDuration(): number;
+    getPlayerState(): number;
     mute(): void;
     unMute(): void;
     setVolume(volume: number): void;

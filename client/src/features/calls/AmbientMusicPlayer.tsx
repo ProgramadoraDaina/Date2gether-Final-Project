@@ -301,6 +301,9 @@ function loadYouTubeApi(): Promise<void> {
   });
 }
 
+// Margen para no cortarle el final a quien viene un poco atrasado.
+const ENDED_GRACE_SECONDS = 2;
+
 const MODE_STORAGE_PREFIX = 'date2gether:music-mode:';
 
 function readStoredMode(key: string): { mode: PlaybackMode; shuffle: boolean } | null {
@@ -360,20 +363,22 @@ export function AmbientMusicPlayer({
   const [scrubPosition, setScrubPosition] = useState<number | null>(null);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
-  useEffect(() => {
-    mutedRef.current = muted;
-  }, [muted]);
+  const volumeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Lo que muestra el deslizador hasta que el servidor confirma el volumen de la sala.
+  const [roomVolumeDraft, setRoomVolumeDraft] = useState<number | null>(null);
   const playerRef = useRef<YT.Player | null>(null);
   const loadedVideoId = useRef<string | null>(null);
   const pendingState = useRef<MusicState | null>(null);
   const modeRestored = useRef(false);
+  const reportedEnd = useRef<number | null>(null);
   // YT.Player exists right after construction but its methods only after onReady.
   const playerIsReady = useRef(false);
   // Precarga: con la sala en pausa, el video suena un instante en silencio para que ▶ no arranque en frío.
   const priming = useRef(false);
   // Último estado de YouTube (1 = sonando): la barra solo lo lee cuando ya suena la canción correcta.
   const playerState = useRef(-1);
-  const mutedRef = useRef(false);
+  // Única fuente de si este dispositivo debe oírse; ver applySound.
+  const sound = useRef({ joined: false, muted: false, silenced });
   const socketRef = useRef(socket);
   // A ref so a language switch does not recreate the player and re-run the admin auto-join.
   const tRef = useRef(t);
@@ -389,6 +394,7 @@ export function AmbientMusicPlayer({
       if (isAdmin && persistModes && roomCode) syncStoredMode(state, roomCode);
       pendingState.current = state;
       setMusicState(state);
+      if (volumeTimer.current === undefined) setRoomVolumeDraft(null);
       if (playerRef.current && playerIsReady.current) applyState(playerRef.current, state);
     }
     function onError({ message }: { message: string }) {
@@ -441,13 +447,36 @@ export function AmbientMusicPlayer({
         setPosition(player.getCurrentTime());
         return;
       }
-      setPosition(roomPosition(musicState!));
+      const position = roomPosition(musicState!);
+      setPosition(position);
+      // Terminó sin nadie escuchando: YouTube no avisa el final de algo que nunca sonó acá.
+      const length =
+        joined && player && playerIsReady.current && musicState!.isPlaying
+          ? player.getDuration()
+          : 0;
+      if (
+        length > 0 &&
+        position > length + ENDED_GRACE_SECONDS &&
+        loadedVideoId.current === currentTrack(musicState!)?.videoId &&
+        reportedEnd.current !== musicState!.updatedAt
+      ) {
+        reportedEnd.current = musicState!.updatedAt;
+        socketRef.current.emit('musicTrackEnded', { updatedAt: musicState!.updatedAt });
+      }
     }
     tick();
     if (!musicState.isPlaying) return;
     const interval = setInterval(tick, 500);
     return () => clearInterval(interval);
   }, [musicState, joined]);
+
+  // Todo mute/unMute pasa por acá: así ningún camino le devuelve el sonido a quien salió, silenció o colgó.
+  const applySound = useCallback(() => {
+    if (!playerIsReady.current) return;
+    const { joined, muted, silenced } = sound.current;
+    if (joined && !muted && !silenced && !priming.current) playerRef.current?.unMute();
+    else playerRef.current?.mute();
+  }, []);
 
   function applyState(player: YT.Player, state: MusicState) {
     const newTrack = currentTrack(state)?.videoId !== loadedVideoId.current;
@@ -456,10 +485,13 @@ export function AmbientMusicPlayer({
     loadedVideoId.current = currentTrack(state)?.videoId ?? null;
     setDuration(player.getDuration() || 0);
     if (state.isPlaying) {
-      priming.current = false;
+      if (priming.current) {
+        priming.current = false;
+        applySound();
+      }
     } else if (newTrack && loadedVideoId.current) {
       priming.current = true;
-      player.mute();
+      applySound();
       player.playVideo();
     }
   }
@@ -505,8 +537,13 @@ export function AmbientMusicPlayer({
                   player.pauseVideo();
                   if (state) player.seekTo(roomPosition(state), true);
                 }
-                if (!mutedRef.current) player.unMute();
+                applySound();
                 if (!state?.isPlaying) return;
+              }
+              // YouTube a veces arranca solo (tras un seek o un corte): en pausa nadie debe oírlo.
+              if (event.data === 1 && player && !state?.isPlaying) {
+                player.pauseVideo();
+                return;
               }
               // 1 = reproduciendo: recién ahora suena, así que se recupera lo que tardó en cargar.
               if (
@@ -528,13 +565,14 @@ export function AmbientMusicPlayer({
       });
     })();
     return playerReady.current;
-  }, []);
+  }, [applySound]);
 
   const handleJoinMusic = useCallback(async () => {
     await createPlayer();
-    playerRef.current?.unMute();
+    sound.current.joined = true;
+    applySound();
     setJoined(true);
-  }, [createPlayer]);
+  }, [createPlayer, applySound]);
 
   // El admin controla la música de la sala: pedirle que "se una" a su propia
   // playlist es una fricción sin sentido, así que se une solo. Para el
@@ -546,8 +584,9 @@ export function AmbientMusicPlayer({
   }, [isAdmin, handleJoinMusic]);
 
   useEffect(() => {
-    if (silenced && playerIsReady.current) playerRef.current?.mute();
-  }, [silenced]);
+    sound.current.silenced = silenced;
+    applySound();
+  }, [silenced, applySound]);
 
   const roomVolume = musicState?.roomVolume ?? 100;
   useEffect(() => {
@@ -557,21 +596,21 @@ export function AmbientMusicPlayer({
 
   // Salir deja el reproductor sincronizado pero en silencio, así volver a unirse es instantáneo.
   function handleLeaveMusic() {
-    playerRef.current?.mute();
+    sound.current.joined = false;
+    sound.current.muted = false;
+    applySound();
     setMuted(false);
     setJoined(false);
   }
 
-  const volumeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [roomVolumeDraft, setRoomVolumeDraft] = useState<number | null>(null);
   function handleRoomVolumeChange(e: ChangeEvent<HTMLInputElement>) {
     const value = Number(e.target.value);
     setRoomVolumeDraft(value);
     clearTimeout(volumeTimer.current);
     // Un mensaje por gesto, no uno por cada paso del deslizador.
     volumeTimer.current = setTimeout(() => {
+      volumeTimer.current = undefined;
       socket.emit('musicSetVolume', { volume: value });
-      setRoomVolumeDraft(null);
     }, 250);
   }
   useEffect(() => () => clearTimeout(volumeTimer.current), []);
@@ -579,8 +618,8 @@ export function AmbientMusicPlayer({
   function handleToggleMute() {
     const next = !muted;
     setMuted(next);
-    if (next) playerRef.current?.mute();
-    else playerRef.current?.unMute();
+    sound.current.muted = next;
+    applySound();
   }
 
   // setVolume() de la API de YouTube no deshace un mute() previo: el audio
@@ -593,7 +632,8 @@ export function AmbientMusicPlayer({
     playerRef.current?.setVolume(effectiveVolume(value, roomVolume));
     if (muted) {
       setMuted(false);
-      playerRef.current?.unMute();
+      sound.current.muted = false;
+      applySound();
     }
   }
 
@@ -643,23 +683,30 @@ export function AmbientMusicPlayer({
     setSearchQuery('');
   }
 
-  function currentPosition(): number {
-    const player = playerIsReady.current ? playerRef.current : null;
-    return player?.getCurrentTime() ?? musicState?.positionSeconds ?? 0;
-  }
-
   // Quien toca ▶ arranca su reproductor ya, sin esperar la vuelta del servidor.
   function handleTogglePlay() {
+    if (!musicState) return;
     const player = playerIsReady.current ? playerRef.current : null;
-    const position = currentPosition();
-    if (musicState?.isPlaying) {
+    const wasPlaying = musicState.isPlaying;
+    const sounding =
+      playerState.current === 1 && loadedVideoId.current === currentTrack(musicState)?.videoId;
+    // Fuera de reproducción el player puede estar en otro video o al final del anterior: manda la sala.
+    const positionSeconds =
+      wasPlaying && player && sounding ? player.getCurrentTime() : roomPosition(musicState);
+    pendingState.current = {
+      ...musicState,
+      isPlaying: !wasPlaying,
+      positionSeconds,
+      updatedAt: Date.now(),
+    };
+    if (wasPlaying) {
       player?.pauseVideo();
-      socket.emit('musicPause', { positionSeconds: position });
+      socket.emit('musicPause', { positionSeconds });
     } else {
       priming.current = false;
-      if (player && !mutedRef.current) player.unMute();
+      applySound();
       player?.playVideo();
-      socket.emit('musicPlay', { positionSeconds: position });
+      socket.emit('musicPlay', { positionSeconds });
     }
   }
 
@@ -699,11 +746,11 @@ export function AmbientMusicPlayer({
       if (musicState?.isPlaying) {
         priming.current = false;
         player.loadVideoById(track.videoId, 0);
-        if (!mutedRef.current) player.unMute();
+        applySound();
       } else {
         // En pausa elegir otra canción no la hace sonar: solo queda precargada.
         priming.current = true;
-        player.mute();
+        applySound();
         player.loadVideoById(track.videoId, 0);
       }
     }

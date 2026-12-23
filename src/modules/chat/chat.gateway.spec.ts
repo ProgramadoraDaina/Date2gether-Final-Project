@@ -653,6 +653,45 @@ describe('ChatGateway', () => {
       );
     });
 
+    it('agregar o sacar canciones conserva el volumen que el admin fijó para la sala', async () => {
+      const { gateway, client, serverEmit } = await joinedAdmin('administrador');
+      await gateway.handleMusicAddTrack(client as never, { videoId: 'aaaaaaaaaaa', title: 'Uno' });
+      await gateway.handleMusicSetVolume(client as never, { volume: 40 });
+
+      await gateway.handleMusicAddTrack(client as never, { videoId: 'bbbbbbbbbbb', title: 'Dos' });
+      expect(serverEmit).toHaveBeenLastCalledWith(
+        'musicState',
+        expect.objectContaining({ roomVolume: 40, isPlaying: false }),
+      );
+
+      await gateway.handleMusicRemoveTrack(client as never, { index: 0 });
+      expect(serverEmit).toHaveBeenLastCalledWith(
+        'musicState',
+        expect.objectContaining({ roomVolume: 40 }),
+      );
+    });
+
+    it('en aleatorio, sacar una canción no olvida cuáles ya sonaron', async () => {
+      const { gateway, client, serverEmit } = await joinedAdmin('administrador');
+      for (const [videoId, title] of [
+        ['aaaaaaaaaaa', 'Uno'],
+        ['bbbbbbbbbbb', 'Dos'],
+        ['ccccccccccc', 'Tres'],
+        ['ddddddddddd', 'Cuatro'],
+      ]) {
+        await gateway.handleMusicAddTrack(client as never, { videoId, title });
+      }
+      await gateway.handleMusicSetMode(client as never, { mode: 'sequence', shuffle: true });
+      await gateway.handleMusicJumpToTrack(client as never, { index: 2 });
+
+      await gateway.handleMusicRemoveTrack(client as never, { index: 1 });
+
+      expect(serverEmit).toHaveBeenLastCalledWith(
+        'musicState',
+        expect.objectContaining({ currentIndex: 1, played: [0, 1] }),
+      );
+    });
+
     it('rechaza musicSetVolume de alguien que no es administrador', async () => {
       const { gateway, client, serverEmit } = await joinedAdmin('participante');
 
