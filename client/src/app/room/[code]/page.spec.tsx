@@ -804,6 +804,7 @@ describe('RoomPage: notas y menciones', () => {
     });
     const callbacks: Record<string, (...args: unknown[]) => void> = {};
     const socket = {
+      connected: true,
       on: jest.fn((event: string, callback: (...args: unknown[]) => void) => {
         callbacks[event] = callback;
       }),
@@ -851,6 +852,47 @@ describe('RoomPage: notas y menciones', () => {
     expect(screen.getByLabelText('Notas personales')).toHaveValue('Pendiente de la reunion');
     fireEvent.click(screen.getByRole('button', { name: 'De la sala' }));
     expect(screen.getByLabelText('Notas compartidas de la sala')).toBeEnabled();
+  });
+
+  it('sin conexión no manda el mensaje ni borra lo escrito', async () => {
+    const { socket } = await enter();
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'Hola a todos' } });
+    socket.connected = false;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(socket.emit).not.toHaveBeenCalledWith('sendMessage', expect.anything());
+    expect(input).toHaveValue('Hola a todos');
+    expect(screen.getByText('Sin conexión: el mensaje no se envió')).toBeVisible();
+
+    socket.connected = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(socket.emit).toHaveBeenCalledWith('sendMessage', { content: 'Hola a todos' });
+    expect(input).toHaveValue('');
+  });
+
+  it('un cambio de rol no corta ni recrea la conexión de la sala', async () => {
+    const { callbacks, socket } = await enter();
+    mockRoomMembersState.currentUserRole = 'colaborador';
+    act(() => callbacks.roomUsers([{ participantId: 'ana', userName: 'Ana' }]));
+    mockRoomMembersState.currentUserRole = undefined;
+
+    expect(socket.disconnect).not.toHaveBeenCalled();
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('las notas personales escritas en otra pestaña se ven en esta', async () => {
+    await enter();
+    fireEvent.click(screen.getByRole('button', { name: /^Notas$/ }));
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'date2gether:notes:abc-defg-hij:guest:alex',
+          newValue: 'Desde la otra pestaña',
+        }),
+      );
+    });
+    expect(screen.getByLabelText('Notas personales')).toHaveValue('Desde la otra pestaña');
   });
 
   it('envia una mencion y conserva su resaltado cuando sale el participante', async () => {

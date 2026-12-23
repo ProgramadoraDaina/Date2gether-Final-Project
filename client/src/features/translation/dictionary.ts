@@ -477,6 +477,7 @@ const en: Record<string, string> = {
   Música: 'Music',
   'Agregar música': 'Add music',
   'Unirme a la música': 'Join the music',
+  'Sin conexión: el mensaje no se envió': 'Offline: your message was not sent',
   'Mis salas': 'My rooms',
   'Opciones de la sala': 'Room options for',
   'Quitar de Mis salas': 'Remove from My rooms',
