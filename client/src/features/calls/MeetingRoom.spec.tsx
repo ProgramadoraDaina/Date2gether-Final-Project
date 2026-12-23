@@ -6,7 +6,7 @@ import type { CallSessionState } from './useCallSession';
 import { useLanguageStore } from '../translation/store';
 
 const mockPush = jest.fn();
-const mockEvents: Record<string, () => void> = {};
+const mockEvents: Record<string, (...args: unknown[]) => void> = {};
 const mockRoom = {
   state: 'disconnected',
   getSid: () => Promise.resolve('RM_test'),
@@ -46,7 +46,7 @@ jest.mock('@livekit/components-react', () => ({
 jest.mock('livekit-client', () => ({
   DefaultReconnectPolicy: jest.fn(),
   ConnectionState: { Connected: 'connected' },
-  RoomEvent: { Connected: 'connected' },
+  RoomEvent: { Connected: 'connected', ActiveDeviceChanged: 'activeDeviceChanged' },
   // Valores reales verificados en @livekit/protocol (design.md D5/Decisión 2):
   // PARTICIPANT_REMOVED = 4 ("RoomService.RemoveParticipant was called"),
   // ROOM_DELETED = 5 ("RoomService.DeleteRoom was called"), ROOM_CLOSED = 10.
@@ -140,9 +140,9 @@ describe('MeetingRoom', () => {
     for (const key of Object.keys(mockEvents)) delete mockEvents[key];
     mockRoom.on.mockImplementation((event, callback) => {
       const previous = mockEvents[event as string];
-      mockEvents[event as string] = () => {
-        previous?.();
-        (callback as () => void)();
+      mockEvents[event as string] = (...args) => {
+        previous?.(...args);
+        (callback as (...args: unknown[]) => void)(...args);
       };
     });
     mockRoom.localParticipant.setMicrophoneEnabled.mockResolvedValue();
@@ -624,6 +624,78 @@ describe('MeetingRoom', () => {
     });
     expect(mockRoom.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
     expect(mockRoom.localParticipant.setCameraEnabled).toHaveBeenCalledWith(true);
+  });
+  it('el micrófono y la cámara elegidos durante la llamada siguen elegidos en la mini sala', async () => {
+    const { LiveKitRoom } = await import('@livekit/components-react');
+    const MeetingRoom = (await import('./MeetingRoom')).default;
+    const lobbyDevices = {
+      cameraEnabled: false,
+      microphoneEnabled: false,
+      cameraId: 'cam-lobby',
+      microphoneId: 'mic-lobby',
+    };
+    const props = (call: CallSessionState) => ({
+      call,
+      roomCode: 'abc-defg-hij',
+      roomToken: 'test-room-token',
+      roomEmojis: [],
+      isCurrentUserAdmin: false,
+      audioLocked: false,
+      videoLocked: false,
+      onSetAudioLock: jest.fn(),
+      onSetVideoLock: jest.fn(),
+      nameFocusEnabled: false,
+      onSetNameFocus: jest.fn(),
+      initialDevices: lobbyDevices,
+    });
+    const mainCall = { ...state(), session: mainSession };
+    const { rerender } = render(<MeetingRoom {...props(mainCall)} />);
+    act(() => {
+      mockEvents.activeDeviceChanged('audioinput', 'mic-usb');
+      mockEvents.activeDeviceChanged('videoinput', 'cam-usb');
+    });
+
+    rerender(
+      <MeetingRoom
+        {...props({
+          ...mainCall,
+          session: { ...mainSession, roomName: 'abc-defg-hij::breakout-1' },
+        })}
+      />,
+    );
+
+    expect(jest.mocked(LiveKitRoom).mock.calls.at(-1)![0].options).toMatchObject({
+      audioCaptureDefaults: { deviceId: 'mic-usb' },
+      videoCaptureDefaults: { deviceId: 'cam-usb' },
+    });
+  });
+  it('con micrófono y cámara bloqueados por el admin, entrar no los enciende ni un instante', async () => {
+    const MeetingRoom = (await import('./MeetingRoom')).default;
+    render(
+      <MeetingRoom
+        call={state()}
+        roomCode="abc"
+        roomToken="test-room-token"
+        roomEmojis={[]}
+        isCurrentUserAdmin={false}
+        audioLocked
+        videoLocked
+        onSetAudioLock={jest.fn()}
+        onSetVideoLock={jest.fn()}
+        nameFocusEnabled={false}
+        onSetNameFocus={jest.fn()}
+        initialDevices={{
+          cameraEnabled: true,
+          microphoneEnabled: true,
+          cameraId: '',
+          microphoneId: '',
+        }}
+      />,
+    );
+    await act(async () => mockEvents.connected());
+
+    expect(mockRoom.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalledWith(true);
+    expect(mockRoom.localParticipant.setCameraEnabled).not.toHaveBeenCalledWith(true);
   });
   it('si se revoca el permiso de cámara después del lobby, conserva la llamada y publica el micrófono', async () => {
     mockRoom.state = 'connected';

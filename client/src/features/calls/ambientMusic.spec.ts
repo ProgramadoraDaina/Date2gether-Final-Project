@@ -8,8 +8,9 @@ import {
   type MusicState,
 } from './ambientMusic';
 
-function fakePlayer(currentTime = 0) {
+function fakePlayer(currentTime = 0, playerState = 2) {
   return {
+    getPlayerState: jest.fn(() => playerState),
     getCurrentTime: jest.fn(() => currentTime),
     seekTo: jest.fn(),
     playVideo: jest.fn(),
@@ -75,6 +76,26 @@ describe('reconcilePlayerState', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('al quedar vacía la lista, frena la canción que venía sonando', () => {
+    const player = fakePlayer(30, 1);
+    reconcilePlayerState(player as never, 'dQw4w9WgXcQ', state({ tracks: [], currentIndex: 0 }));
+
+    expect(player.pauseVideo).toHaveBeenCalled();
+  });
+
+  // seekTo sobre un video terminado (0) o precargado (5) lo hace sonar aunque la sala esté en pausa.
+  it.each([0, 5])('en pausa y con el player en estado %i, reposiciona sin usar seekTo', (ytState) => {
+    const player = fakePlayer(200, ytState);
+    reconcilePlayerState(
+      player as never,
+      'dQw4w9WgXcQ',
+      state({ isPlaying: false, positionSeconds: 0 }),
+    );
+
+    expect(player.seekTo).not.toHaveBeenCalled();
+    expect(player.cueVideoById).toHaveBeenCalledWith('dQw4w9WgXcQ', 0);
   });
 
   it('con la lista vacía, no toca el player', () => {

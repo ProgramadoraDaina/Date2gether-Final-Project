@@ -293,6 +293,11 @@ export default function RoomPage() {
     () => (isGuest ? ['invitados'] : currentUserRole ? [currentUserRole] : []),
     [isGuest, currentUserRole],
   );
+  // Por ref: si fuera dependencia del socket, un cambio de rol te sacaría y volvería a meter en la sala.
+  const mentionRolesRef = useRef(myMentionRoleKeywords);
+  useEffect(() => {
+    mentionRolesRef.current = myMentionRoleKeywords;
+  }, [myMentionRoleKeywords]);
   // Sugerencias del autocompletar @: gente presente + los 4 roles, así se
   // puede mencionar "a todos los colaboradores" sin tipear cada nombre.
   const mentionSuggestions = useMemo(
@@ -350,6 +355,12 @@ export default function RoomPage() {
     if (!access) return;
     const key = personalNotesKey(code, access.participant);
     setPersonalNotes(localStorage.getItem(key) ?? '');
+    // Otra pestaña con la misma cuenta: sin esto, la próxima tecla acá pisaría lo escrito allá.
+    function onStorage(event: StorageEvent) {
+      if (event.key === key) setPersonalNotes(event.newValue ?? '');
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [access, code]);
 
   async function handleJoin(devices: CallDevices) {
@@ -450,7 +461,7 @@ export default function RoomPage() {
         message.authorName !== access.participant.name &&
         isSelfMentioned(message.content, {
           name: access.participant.name,
-          roleKeywords: myMentionRoleKeywords,
+          roleKeywords: mentionRolesRef.current,
         })
       ) {
         playMentionSound();
@@ -485,7 +496,6 @@ export default function RoomPage() {
   }, [
     code,
     access,
-    myMentionRoleKeywords,
     refetchMembers,
     refetchEmojis,
     startJoin,
@@ -503,15 +513,25 @@ export default function RoomPage() {
     if (chatVisible) setUnread(0);
   }, [chatVisible]);
 
+  // socket.io encola lo enviado sin conexión y lo suelta antes de joinRoom: el servidor lo descartaría.
+  function sendToChat(message: { content: string; kind?: 'gif' }): boolean {
+    const socket = socketRef.current;
+    if (!socket?.connected) {
+      setNotice({ text: t('Sin conexión: el mensaje no se envió') });
+      return false;
+    }
+    socket.emit('sendMessage', message);
+    return true;
+  }
+
   function handleSend(e: FormEvent) {
     e.preventDefault();
     if (!draft.trim()) return;
-    socketRef.current?.emit('sendMessage', { content: draft.trim() });
-    setDraft('');
+    if (sendToChat({ content: draft.trim() })) setDraft('');
   }
 
   function handleGifSelect(url: string) {
-    socketRef.current?.emit('sendMessage', { kind: 'gif', content: url });
+    sendToChat({ kind: 'gif', content: url });
   }
 
   function handleEmojiSelect(emoji: string) {

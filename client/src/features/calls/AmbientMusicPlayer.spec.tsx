@@ -25,6 +25,7 @@ interface FakePlayerInstance {
   seekTo: jest.Mock;
   getCurrentTime: jest.Mock;
   getDuration: jest.Mock;
+  getPlayerState: jest.Mock;
   mute: jest.Mock;
   unMute: jest.Mock;
   setVolume: jest.Mock;
@@ -40,6 +41,7 @@ function fakePlayerInstance(overrides: Partial<FakePlayerInstance> = {}): FakePl
     seekTo: jest.fn(),
     getCurrentTime: jest.fn(() => 0),
     getDuration: jest.fn(() => 0),
+    getPlayerState: jest.fn(() => 2),
     mute: jest.fn(),
     unMute: jest.fn(),
     setVolume: jest.fn(),
@@ -422,7 +424,9 @@ describe('AmbientMusicPlayer', () => {
     act(() => socket.handlers.musicState(musicState({ isPlaying: true, positionSeconds: 7 })));
     const pauseButton = screen.getByRole('button', { name: 'Pausar' });
     fireEvent.click(pauseButton);
-    expect(socket.emit).toHaveBeenCalledWith('musicPause', { positionSeconds: 7 });
+    expect(socket.emit).toHaveBeenCalledWith('musicPause', {
+      positionSeconds: expect.closeTo(7, 0),
+    });
   });
 
   it('al unirse crea el player de YouTube y reconcilia contra el estado ya recibido (pendiente antes de unirse)', async () => {
@@ -581,7 +585,7 @@ describe('AmbientMusicPlayer', () => {
     await waitFor(() => expect(playerCtor).toHaveBeenCalledTimes(1));
     playerInstance.getDuration.mockReturnValue(180);
     act(() => capturedOptions.events?.onReady?.());
-    await waitFor(() => expect(playerInstance.unMute).toHaveBeenCalled());
+    await screen.findByRole('slider', { name: 'Volumen de la música' });
 
     expect(screen.getByText('0:45')).toBeInTheDocument();
     expect(screen.getByText('3:00')).toBeInTheDocument();
@@ -598,7 +602,7 @@ describe('AmbientMusicPlayer', () => {
     await waitFor(() => expect(playerCtor).toHaveBeenCalledTimes(1));
     playerInstance.getDuration.mockReturnValue(180);
     act(() => capturedOptions.events?.onReady?.());
-    await waitFor(() => expect(playerInstance.unMute).toHaveBeenCalled());
+    await screen.findByRole('slider', { name: 'Volumen de la música' });
 
     const slider = screen.getByRole('slider', { name: 'Avance de la canción' });
     fireEvent.change(slider, { target: { value: '90' } });
@@ -885,6 +889,124 @@ describe('AmbientMusicPlayer', () => {
     expect(playerInstance.setVolume).toHaveBeenCalledWith(60);
     expect(playerInstance.unMute).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Silenciar música' })).toBeInTheDocument();
+  });
+
+  async function readyAdmin(props: { silenced?: boolean } = {}) {
+    const { AmbientMusicPlayer } = await import('./AmbientMusicPlayer');
+    const socket = fakeSocket();
+    const view = render(<AmbientMusicPlayer socket={socket as never} isAdmin {...props} />);
+    await waitFor(() => expect(playerCtor).toHaveBeenCalledTimes(1));
+    await act(async () => capturedOptions.events?.onReady?.());
+    return { socket, view, AmbientMusicPlayer };
+  }
+  const youTubeState = (data: number) =>
+    act(() => capturedOptions.events?.onStateChange?.({ data }));
+
+  it('si YouTube arranca solo con la sala en pausa, lo vuelve a pausar', async () => {
+    const { socket } = await readyAdmin();
+    act(() => socket.handlers.musicState(musicState({ isPlaying: false })));
+    youTubeState(1);
+    playerInstance.pauseVideo.mockClear();
+
+    youTubeState(1);
+
+    expect(playerInstance.pauseVideo).toHaveBeenCalled();
+  });
+
+  it('si la canción terminó sin nadie escuchando, avisa una sola vez para que la lista avance', async () => {
+    const { socket } = await readyAdmin();
+    playerInstance.getDuration.mockReturnValue(19);
+    const updatedAt = Date.now() - 60_000;
+    jest.useFakeTimers();
+    try {
+      act(() =>
+        socket.handlers.musicState(musicState({ isPlaying: true, positionSeconds: 0, updatedAt })),
+      );
+      act(() => jest.advanceTimersByTime(3000));
+    } finally {
+      jest.useRealTimers();
+    }
+
+    const reports = socket.emit.mock.calls.filter(([event]) => event === 'musicTrackEnded');
+    expect(reports).toEqual([['musicTrackEnded', { updatedAt }]]);
+  });
+
+  it('al tocar reproducir no se auto-pausa mientras espera la respuesta del servidor', async () => {
+    const { socket } = await readyAdmin();
+    act(() => socket.handlers.musicState(musicState({ isPlaying: false })));
+    youTubeState(1);
+    playerInstance.pauseVideo.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reproducir' }));
+    youTubeState(1);
+
+    expect(playerInstance.pauseVideo).not.toHaveBeenCalled();
+    expect(playerInstance.playVideo).toHaveBeenCalled();
+  });
+
+  it('reproducir usa la posición de la sala, no la del video que terminó', async () => {
+    const { socket } = await readyAdmin();
+    act(() => socket.handlers.musicState(musicState({ isPlaying: false, positionSeconds: 0 })));
+    playerInstance.getCurrentTime.mockReturnValue(215);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reproducir' }));
+
+    expect(socket.emit).toHaveBeenCalledWith('musicPlay', { positionSeconds: 0 });
+  });
+
+  it('si la sala arranca antes de terminar la precarga, el sonido vuelve', async () => {
+    const { socket } = await readyAdmin();
+    act(() => socket.handlers.musicState(musicState({ isPlaying: false })));
+    playerInstance.unMute.mockClear();
+
+    act(() => socket.handlers.musicState(musicState({ isPlaying: true })));
+
+    expect(playerInstance.unMute).toHaveBeenCalled();
+  });
+
+  it('quien salió de la música no la vuelve a oír cuando cambia la canción', async () => {
+    const { AmbientMusicPlayer } = await import('./AmbientMusicPlayer');
+    const socket = fakeSocket();
+    render(<AmbientMusicPlayer socket={socket as never} isAdmin={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Unirme a la música' }));
+    await waitFor(() => expect(playerCtor).toHaveBeenCalledTimes(1));
+    await act(async () => capturedOptions.events?.onReady?.());
+    fireEvent.click(await screen.findByRole('button', { name: 'Salir' }));
+    playerInstance.unMute.mockClear();
+
+    act(() => socket.handlers.musicState(musicState({ isPlaying: false })));
+    youTubeState(1);
+    act(() => socket.handlers.musicState(musicState({ isPlaying: true })));
+
+    expect(playerInstance.unMute).not.toHaveBeenCalled();
+  });
+
+  it('después de colgar, un cambio de canción no devuelve el sonido', async () => {
+    const { socket, view, AmbientMusicPlayer } = await readyAdmin();
+    view.rerender(<AmbientMusicPlayer socket={socket as never} isAdmin silenced />);
+    playerInstance.unMute.mockClear();
+
+    act(() => socket.handlers.musicState(musicState({ isPlaying: false })));
+    youTubeState(1);
+
+    expect(playerInstance.unMute).not.toHaveBeenCalled();
+  });
+
+  it('el volumen para todos no salta al valor viejo mientras responde el servidor', async () => {
+    const { socket } = await readyAdmin();
+    act(() => socket.handlers.musicState(musicState({ roomVolume: 100 })));
+    const slider = screen.getByRole('slider', { name: /Volumen para todos/ });
+    jest.useFakeTimers();
+    try {
+      fireEvent.change(slider, { target: { value: '30' } });
+      act(() => jest.advanceTimersByTime(300));
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(slider).toHaveValue('30');
+    act(() => socket.handlers.musicState(musicState({ roomVolume: 55 })));
+    expect(slider).toHaveValue('55');
   });
 
   it('al desmontar, destruye el player y deja de escuchar al socket', async () => {

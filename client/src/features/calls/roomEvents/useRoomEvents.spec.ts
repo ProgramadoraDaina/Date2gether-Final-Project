@@ -83,6 +83,56 @@ describe('useRoomEvents', () => {
     expect(result.current.settled).toEqual(baseState);
   });
 
+  describe('encuesta abierta combinada con otros eventos', () => {
+    const poll: PollEventState = {
+      type: 'poll',
+      question: '¿Pizza o sushi?',
+      options: ['Pizza', 'Sushi'],
+      multipleChoice: false,
+      anonymous: false,
+      participants: baseState.participants,
+      votes: {},
+      closed: false,
+      startedAt: baseState.startedAt - 1000,
+      expiresAt: baseState.expiresAt,
+    };
+    function setup() {
+      const socket = createFakeSocket();
+      const { result } = renderHook(() => useRoomEvents(socket as unknown as Socket));
+      act(() => socket.callbacks.eventStarted(poll));
+      return { socket, result };
+    }
+
+    it('girar la ruleta anima la rueda sin sacar la encuesta de la pantalla', () => {
+      const { socket, result } = setup();
+
+      act(() => socket.callbacks.eventStarted(baseState));
+
+      expect(result.current.spin).toEqual(baseState);
+      expect(result.current.settled).toEqual(poll);
+    });
+
+    it('una encuesta ya cerrada sí le deja el lugar al resultado de la ruleta', () => {
+      const { socket, result } = setup();
+      act(() => socket.callbacks.eventState({ ...poll, closed: true }));
+
+      act(() => socket.callbacks.eventStarted(baseState));
+
+      expect(result.current.settled).toEqual(baseState);
+    });
+
+    it('si la ocultaste, el voto de otra persona no la vuelve a abrir, pero el resultado final sí', () => {
+      const { socket, result } = setup();
+      act(() => result.current.clearSettled());
+
+      act(() => socket.callbacks.eventState({ ...poll, votes: { p2: [1] } }));
+      expect(result.current.settled).toBeNull();
+
+      act(() => socket.callbacks.eventState({ ...poll, votes: { p2: [1] }, closed: true }));
+      expect(result.current.settled).toMatchObject({ type: 'poll', closed: true });
+    });
+  });
+
   it('clearSettled cierra el cartel manualmente antes de que venza', () => {
     const socket = createFakeSocket();
     const { result } = renderHook(() => useRoomEvents(socket as unknown as Socket));

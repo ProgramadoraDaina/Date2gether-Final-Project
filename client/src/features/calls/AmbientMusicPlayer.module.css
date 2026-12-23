@@ -361,8 +361,23 @@
 .playbackButtons {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 248px;
+  margin-inline: auto;
+}
+
+/* Los cinco botones se achican juntos: en la barra angosta se salían de la tarjeta. */
+.playbackButtons .transportButton {
+  flex: 0 1 32px;
+  min-width: 24px;
+}
+
+.playbackButtons .playButton {
+  flex: 0 1 48px;
+  min-width: 40px;
+  height: auto;
+  aspect-ratio: 1;
 }
 
 /* Transporte a la Spotify: sin chip ni borde, solo el ícono. Únicamente el
@@ -682,9 +697,16 @@
 
 .roomVolumeRow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
   gap: var(--space-2);
   font-size: 12px;
   color: var(--color-text-muted);
+}
+
+/* El deslizador va en su propia fila: el texto varía de largo según el idioma. */
+.roomVolumeRow .volumeBar {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  width: 100%;
 }

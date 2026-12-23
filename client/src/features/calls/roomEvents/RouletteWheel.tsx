@@ -102,7 +102,10 @@ export function RouletteWheel({ state, onDone }: RouletteWheelProps) {
               <span
                 key={p.participantId}
                 className={styles.label}
-                style={{ transform: `rotate(${i * segment + segment / 2}deg) translateX(calc(var(--wheel-size) / 8))` }}
+                // -90: el gradiente arranca arriba, pero rotate(0deg) apunta a la derecha.
+                style={{
+                  transform: `rotate(${i * segment + segment / 2 - 90}deg) translate(calc(var(--wheel-size) / 8), -50%)`,
+                }}
               >
                 {p.userName}
               </span>

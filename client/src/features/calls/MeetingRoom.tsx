@@ -333,22 +333,30 @@ function InitialCallDevices({
   readDevices,
   rememberDevices,
   onDeviceError,
+  audioLocked,
+  videoLocked,
 }: {
   readDevices(): CallDevices;
-  rememberDevices(devices: Pick<CallDevices, 'microphoneEnabled' | 'cameraEnabled'>): void;
+  rememberDevices(devices: Partial<CallDevices>): void;
   onDeviceError(): void;
+  audioLocked: boolean;
+  videoLocked: boolean;
 }) {
   const room = useRoomContext();
   const { isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const appliedTo = useRef<typeof room | null>(null);
+  const locks = useRef({ audioLocked, videoLocked });
+  useEffect(() => {
+    locks.current = { audioLocked, videoLocked };
+  }, [audioLocked, videoLocked]);
   useEffect(() => {
     const publish = () => {
       if (appliedTo.current === room) return;
       appliedTo.current = room;
       const devices = readDevices();
-      if (devices.microphoneEnabled)
+      if (devices.microphoneEnabled && !locks.current.audioLocked)
         void room.localParticipant.setMicrophoneEnabled(true).catch(onDeviceError);
-      if (devices.cameraEnabled)
+      if (devices.cameraEnabled && !locks.current.videoLocked)
         void room.localParticipant.setCameraEnabled(true).catch(onDeviceError);
     };
     room.on(RoomEvent.Connected, publish);
@@ -357,6 +365,17 @@ function InitialCallDevices({
       room.off(RoomEvent.Connected, publish);
     };
   }, [room, readDevices, onDeviceError]);
+  // Cada mini sala crea una sala de LiveKit nueva: sin esto volvería al dispositivo del lobby.
+  useEffect(() => {
+    const rememberActive = (kind: MediaDeviceKind, deviceId: string) => {
+      if (kind === 'audioinput') rememberDevices({ microphoneId: deviceId });
+      if (kind === 'videoinput') rememberDevices({ cameraId: deviceId });
+    };
+    room.on(RoomEvent.ActiveDeviceChanged, rememberActive);
+    return () => {
+      room.off(RoomEvent.ActiveDeviceChanged, rememberActive);
+    };
+  }, [room, rememberDevices]);
   // Remembered for the next room (mini sala); skipped while disconnecting, which unpublishes everything.
   useEffect(() => {
     if (appliedTo.current !== room || room.state !== ConnectionState.Connected) return;
@@ -392,7 +411,7 @@ function MeetingContent({
   // token y reemplazar la sesión de forma atómica, nunca vía joinCall.
   switchRoom: CallSessionState['switchRoom'];
   readDevices(): CallDevices;
-  rememberDevices(devices: Pick<CallDevices, 'microphoneEnabled' | 'cameraEnabled'>): void;
+  rememberDevices(devices: Partial<CallDevices>): void;
   // Decisión 2 (design.md): useRoomSocket ahora se llama UNA sola vez, en
   // el componente exterior (MeetingRoom), porque consumeRemovalNotice se
   // necesita en el ámbito de onDisconnected, no acá. breakoutAssignment
@@ -507,6 +526,8 @@ function MeetingContent({
               readDevices={readDevices}
               rememberDevices={rememberDevices}
               onDeviceError={showDeviceError}
+              audioLocked={enforceAudioLock}
+              videoLocked={enforceVideoLock}
             />
             <CallPreferenceEffects />
             <RoomAudioRenderer />
@@ -681,7 +702,7 @@ export default function MeetingRoom({
   const ownDevices = useRef(initialDevices);
   const readDevices = useCallback(() => (devicesRef ?? ownDevices).current, [devicesRef]);
   const rememberDevices = useCallback(
-    (changes: Pick<CallDevices, 'microphoneEnabled' | 'cameraEnabled'>) => {
+    (changes: Partial<CallDevices>) => {
       const target = devicesRef ?? ownDevices;
       target.current = { ...target.current, ...changes };
     },
@@ -767,20 +788,22 @@ export default function MeetingRoom({
     currentParticipantId,
     restoreBreakoutAssignment,
   ]);
-  const roomOptions = useMemo(
-    () => ({
+  const roomName = call.session?.roomName;
+  const roomOptions = useMemo(() => {
+    const { microphoneId, cameraId } = readDevices();
+    return {
       ...options,
       audioCaptureDefaults: {
         ...audioProcessing(useCallSettingsStore.getState().noiseSuppression),
-        deviceId: initialDevices.microphoneId || undefined,
+        deviceId: microphoneId || undefined,
       },
       videoCaptureDefaults: {
         ...options.videoCaptureDefaults,
-        deviceId: initialDevices.cameraId || undefined,
+        deviceId: cameraId || undefined,
       },
-    }),
-    [initialDevices.microphoneId, initialDevices.cameraId],
-  );
+    };
+    // roomName: se releen los dispositivos solo al cambiar de sala, no en medio de una.
+  }, [readDevices, roomName]);
   if (!call.session) return null;
   return (
     <>
