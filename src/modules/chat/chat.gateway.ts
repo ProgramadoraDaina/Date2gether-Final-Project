@@ -239,6 +239,8 @@ export class ChatGateway implements OnGatewayDisconnect {
     if (this.connectedUsers.has(client.id)) this.removeClient(client);
     await client.join(dto.code);
     const account = await this.getAccountLook(participant.userId);
+    // Si se cortó durante los await, handleDisconnect ya pasó y nadie limpiaría esta presencia.
+    if (client.disconnected) return;
     const presence: RoomUser = {
       participantId: participant.sub,
       userName: participant.name,
@@ -268,7 +270,9 @@ export class ChatGateway implements OnGatewayDisconnect {
     // 'eventState' nunca dispara la animación de la ruleta en el cliente que
     // recién se une: solo le muestra el cartel de resultado si ya corresponde.
     const eventState = this.eventStateByRoom.get(dto.code);
-    if (eventState && eventState.expiresAt > Date.now()) client.emit('eventState', eventState);
+    if (eventState && eventState.expiresAt > Date.now()) {
+      client.emit('eventState', this.eventStateFor(eventState, participant.sub));
+    }
 
     const mediaLockState = this.mediaLockByRoom.get(dto.code);
     if (mediaLockState) client.emit(MEDIA_LOCK_EVENTS.state, mediaLockState);
@@ -629,7 +633,10 @@ export class ChatGateway implements OnGatewayDisconnect {
             startedAt: now,
             expiresAt: now + ROOM_EVENT_TTL_MS,
           };
-    this.eventStateByRoom.set(user.roomCode, state);
+    // La ruleta dura segundos: no puede llevarse puesta una encuesta que se está votando.
+    const current = this.eventStateByRoom.get(user.roomCode);
+    const pollInProgress = current?.type === 'poll' && !current.closed && current.expiresAt > now;
+    if (state.type === 'poll' || !pollInProgress) this.eventStateByRoom.set(user.roomCode, state);
     this.server.to(user.roomCode).emit('eventStarted', state);
   }
 
@@ -666,7 +673,7 @@ export class ChatGateway implements OnGatewayDisconnect {
     } else {
       state.votes[user.participantId] = [...new Set(dto.optionIndexes)];
     }
-    this.server.to(user.roomCode).emit('eventState', state);
+    this.broadcastEventState(user.roomCode, state);
   }
 
   @UseGuards(WsJwtAuthGuard)
@@ -679,7 +686,30 @@ export class ChatGateway implements OnGatewayDisconnect {
     if (!state || state.type !== 'poll' || state.closed) return;
 
     state.closed = true;
-    this.server.to(user.roomCode).emit('eventState', state);
+    this.broadcastEventState(user.roomCode, state);
+  }
+
+  private broadcastEventState(roomCode: string, state: RoomEventState) {
+    if (state.type !== 'poll' || !state.anonymous) {
+      this.server.to(roomCode).emit('eventState', state);
+      return;
+    }
+    for (const [socketId, user] of this.connectedUsers) {
+      if (user.roomCode !== roomCode) continue;
+      this.server.to(socketId).emit('eventState', this.eventStateFor(state, user.participantId));
+    }
+  }
+
+  // En una encuesta anónima cada persona recibe su voto y los demás sin identidad ni orden de llegada.
+  private eventStateFor(state: RoomEventState, participantId: string): RoomEventState {
+    if (state.type !== 'poll' || !state.anonymous) return state;
+    const own = state.votes[participantId];
+    const others = Object.entries(state.votes)
+      .filter(([voterId]) => voterId !== participantId)
+      .map(([, picked]) => [...picked].sort((a, b) => a - b))
+      .sort((a, b) => a.join().localeCompare(b.join()));
+    const votes = Object.fromEntries(others.map((picked, index) => [`anon-${index}`, picked]));
+    return { ...state, votes: own ? { ...votes, [participantId]: own } : votes };
   }
 
   handleDisconnect(client: Socket) {
@@ -692,15 +722,19 @@ export class ChatGateway implements OnGatewayDisconnect {
 
     void client.leave(user.roomCode);
     this.connectedUsers.delete(client.id);
-    client.to(user.roomCode).emit('userLeft', {
-      participantId: user.participantId,
-      userName: user.userName,
-      userId: user.userId,
-    });
+    // Al reconectar conviven dos sockets de la misma persona: solo se fue si no le queda ninguno.
+    const remaining = this.getUsersInRoom(user.roomCode);
+    if (!remaining.some((other) => other.participantId === user.participantId)) {
+      client.to(user.roomCode).emit('userLeft', {
+        participantId: user.participantId,
+        userName: user.userName,
+        userId: user.userId,
+      });
+    }
 
     // Los códigos de sala son efímeros: sin esto los mapas de música/eventos
     // crecerían sin límite a medida que se van creando y vaciando salas nuevas.
-    if (this.getUsersInRoom(user.roomCode).length === 0) {
+    if (remaining.length === 0) {
       this.musicStateByRoom.delete(user.roomCode);
       this.eventStateByRoom.delete(user.roomCode);
       this.mediaLockByRoom.delete(user.roomCode);
@@ -896,15 +930,14 @@ export class ChatGateway implements OnGatewayDisconnect {
   }
 
   private getUsersInRoom(roomCode: string): RoomUser[] {
-    return Array.from(this.connectedUsers.values())
-      .filter((user) => user.roomCode === roomCode)
-      .map(({ participantId, userName, userId, nameColor, avatar }) => ({
-        participantId,
-        userName,
-        userId,
-        nameColor,
-        avatar,
-      }));
+    // Por participantId y no por socket: una reconexión no cuenta como otra persona.
+    const byParticipant = new Map<string, RoomUser>();
+    for (const user of this.connectedUsers.values()) {
+      if (user.roomCode !== roomCode) continue;
+      const { participantId, userName, userId, nameColor, avatar } = user;
+      byParticipant.set(participantId, { participantId, userName, userId, nameColor, avatar });
+    }
+    return [...byParticipant.values()];
   }
 
   // Los invitados no tienen cuenta: devuelve undefined para que el payload de

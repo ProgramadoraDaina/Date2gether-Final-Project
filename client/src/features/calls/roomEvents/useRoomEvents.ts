@@ -54,10 +54,17 @@ interface UseRoomEventsResult {
   closePoll(): void;
 }
 
+function pollKey(state: RoomEventState): string | null {
+  return state.type === 'poll' ? `${state.startedAt}:${state.closed}` : null;
+}
+
 export function useRoomEvents(socket: Socket | null): UseRoomEventsResult {
   const [settled, setSettled] = useState<RoomEventState | null>(null);
   const [spin, setSpin] = useState<RouletteEventState | null>(null);
   const expiryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settledRef = useRef<RoomEventState | null>(null);
+  // Encuesta que esta persona ocultó: los votos ajenos no la reabren, el cierre con el resultado sí.
+  const hiddenPoll = useRef<string | null>(null);
 
   // El servidor manda expiresAt absoluto (ver chat.gateway.ts): no hay
   // broadcast aparte cuando vence, cada cliente se encarga solo de ocultar
@@ -79,6 +86,8 @@ export function useRoomEvents(socket: Socket | null): UseRoomEventsResult {
     // encuesta: nunca anima, solo deja listo el cartel/panel (ver comentario
     // en el gateway).
     function onEventState(state: RoomEventState) {
+      if (hiddenPoll.current !== null && hiddenPoll.current === pollKey(state)) return;
+      settledRef.current = state;
       setSettled(state);
       scheduleExpiry(state);
     }
@@ -86,7 +95,13 @@ export function useRoomEvents(socket: Socket | null): UseRoomEventsResult {
     // que la disparó (el gateway no excluye al emisor). Solo la ruleta anima;
     // una encuesta nueva se sincroniza como settled sin disparar la rueda.
     function onEventStarted(state: RoomEventState) {
-      if (state.type === 'roulette') setSpin(state);
+      if (state.type === 'roulette') {
+        setSpin(state);
+        const shown = settledRef.current;
+        // El servidor también conserva la encuesta abierta: la ruleta solo anima encima.
+        if (shown?.type === 'poll' && !shown.closed && shown.expiresAt > Date.now()) return;
+      }
+      settledRef.current = state;
       setSettled(state);
       scheduleExpiry(state);
     }
@@ -146,6 +161,8 @@ export function useRoomEvents(socket: Socket | null): UseRoomEventsResult {
 
   const clearSettled = useCallback(() => {
     if (expiryTimer.current) clearTimeout(expiryTimer.current);
+    hiddenPoll.current = settledRef.current && pollKey(settledRef.current);
+    settledRef.current = null;
     setSettled(null);
   }, []);
 

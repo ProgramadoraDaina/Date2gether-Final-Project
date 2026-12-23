@@ -1395,6 +1395,42 @@ describe('ChatGateway', () => {
       expect(serverEmit).not.toHaveBeenCalled();
     });
 
+    it('quien se reconecta no entra dos veces al sorteo ni desaparece al caer el socket viejo', async () => {
+      const { gateway, client, serverEmit } = await joinedAs(admin, 'administrador');
+      const reconnected = createSocket(admin, 'socket-2');
+      await gateway.handleJoinRoom(reconnected as never, { code: 'abc-defg-hij' });
+
+      await gateway.handleStartRoomEvent(reconnected as never, {
+        type: 'roulette',
+        participantIds: ['participant-admin'],
+      });
+      const [, event] = serverEmit.mock.lastCall as [string, { participants: unknown[] }];
+      expect(event.participants).toHaveLength(1);
+
+      gateway.handleDisconnect(client as never);
+      expect(client.toEmit).not.toHaveBeenCalledWith('userLeft', expect.anything());
+
+      gateway.handleDisconnect(reconnected as never);
+      expect(reconnected.toEmit).toHaveBeenCalledWith('userLeft', expect.anything());
+    });
+
+    it('si el socket se corta mientras se une, no queda como presente en la sala', async () => {
+      const { gateway } = await joinedAs(admin, 'administrador');
+      const dropped = { ...createSocket(guest, 'socket-guest'), disconnected: true };
+      await gateway.handleJoinRoom(dropped as never, { code: 'abc-defg-hij' });
+
+      const other = createSocket({ ...guest, sub: 'participant-3' }, 'socket-3');
+      await gateway.handleJoinRoom(other as never, { code: 'abc-defg-hij' });
+      const [, list] = other.emit.mock.calls.find(([event]) => event === 'roomUsers') as [
+        string,
+        { participantId: string }[],
+      ];
+      expect(list.map((user) => user.participantId)).toEqual([
+        'participant-admin',
+        'participant-3',
+      ]);
+    });
+
     it('a quien se une mientras el resultado sigue vigente, se le manda el eventState (sin animar)', async () => {
       const { gateway, client } = await joinedAs(admin, 'administrador');
       await gateway.handleStartRoomEvent(client as never, {
@@ -1476,6 +1512,65 @@ describe('ChatGateway', () => {
           'eventState',
           expect.objectContaining({ votes: { 'participant-admin': [1] } }),
         );
+      });
+
+      const openPoll = {
+        type: 'poll' as const,
+        participantIds: ['participant-admin', 'participant-guest'],
+        question: '¿Pizza o sushi?',
+        options: ['Pizza', 'Sushi'],
+        multipleChoice: false,
+        anonymous: false,
+      };
+
+      it('girar la ruleta con una encuesta abierta no borra la encuesta ni sus votos', async () => {
+        const { gateway, client, serverEmit } = await joinedAs(admin, 'administrador');
+        await gateway.handleStartRoomEvent(client as never, openPoll);
+        gateway.handleCastPollVote(client as never, { optionIndexes: [1] });
+
+        await gateway.handleStartRoomEvent(client as never, {
+          type: 'roulette',
+          participantIds: ['participant-admin'],
+        });
+        expect(serverEmit).toHaveBeenLastCalledWith(
+          'eventStarted',
+          expect.objectContaining({ type: 'roulette' }),
+        );
+
+        const lateClient = createSocket(guest, 'socket-guest');
+        await gateway.handleJoinRoom(lateClient as never, { code: 'abc-defg-hij' });
+        expect(lateClient.emit).toHaveBeenCalledWith(
+          'eventState',
+          expect.objectContaining({ type: 'poll', votes: { 'participant-admin': [1] } }),
+        );
+      });
+
+      it('en una encuesta anónima nadie recibe quién votó qué, solo su propio voto', async () => {
+        const { gateway, client, serverTo, serverEmit } = await joinedAs(admin, 'administrador');
+        const guestClient = createSocket(guest, 'socket-guest');
+        await gateway.handleJoinRoom(guestClient as never, { code: 'abc-defg-hij' });
+        await gateway.handleStartRoomEvent(client as never, { ...openPoll, anonymous: true });
+        serverTo.mockClear();
+        serverEmit.mockClear();
+
+        gateway.handleCastPollVote(guestClient as never, { optionIndexes: [1] });
+
+        const votesFor = (socketId: string) => {
+          const call = serverTo.mock.calls.findIndex(([target]) => target === socketId);
+          return (serverEmit.mock.calls[call][1] as { votes: Record<string, number[]> }).votes;
+        };
+        expect(votesFor('socket-guest')).toEqual({ 'participant-guest': [1] });
+        expect(Object.values(votesFor('socket-1'))).toEqual([[1]]);
+        expect(votesFor('socket-1')).not.toHaveProperty('participant-guest');
+        expect(serverTo).not.toHaveBeenCalledWith('abc-defg-hij');
+
+        const lateClient = createSocket({ ...guest, sub: 'participant-late' }, 'socket-late');
+        await gateway.handleJoinRoom(lateClient as never, { code: 'abc-defg-hij' });
+        const synced = lateClient.emit.mock.calls.find(([event]) => event === 'eventState')![1] as {
+          votes: Record<string, number[]>;
+        };
+        expect(synced.votes).not.toHaveProperty('participant-guest');
+        expect(Object.values(synced.votes)).toEqual([[1]]);
       });
 
       it('votar de nuevo reemplaza el voto anterior en vez de acumularlo', async () => {

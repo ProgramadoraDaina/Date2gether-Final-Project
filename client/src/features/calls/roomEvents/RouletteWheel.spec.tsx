@@ -35,6 +35,28 @@ describe('RouletteWheel', () => {
     expect(screen.getByText('Caro')).toBeInTheDocument();
   });
 
+  it.each([2, 3, 4, 5, 8])('con %i personas, el puntero queda sobre el nombre de quien ganó', (n) => {
+    jest.useFakeTimers();
+    const participants = Array.from({ length: n }, (_, i) => ({
+      participantId: `p${i}`,
+      userName: `Persona ${i}`,
+    }));
+    for (const winner of participants) {
+      const { unmount } = render(
+        <RouletteWheel state={{ ...state, participants, winner }} onDone={jest.fn()} />,
+      );
+      act(() => jest.advanceTimersByTime(100));
+      const label = screen.getByText(winner.userName);
+      const degrees = (el: HTMLElement) =>
+        Number(/rotate\((-?[\d.]+)deg\)/.exec(el.style.transform)![1]);
+      // rotate(0deg) apunta a la derecha; el puntero está arriba, a -90deg.
+      const fromPointer = degrees(label.parentElement!) + degrees(label) + 90;
+      const offset = ((((fromPointer + 180) % 360) + 360) % 360) - 180;
+      expect(Math.abs(offset)).toBeLessThan(360 / n / 2);
+      unmount();
+    }
+  });
+
   it('al terminar de girar muestra el nombre del ganador, y después llama a onDone', () => {
     jest.useFakeTimers();
     const onDone = jest.fn();
